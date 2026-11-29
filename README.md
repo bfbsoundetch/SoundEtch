@@ -26,9 +26,10 @@ Add **Equalizer** from a track's **Effects** chain or Output's **Audio** chain. 
 
 Four bands each offer **Peak**, **Low shelf**, or **High shelf**, plus frequency and gain; **Q** controls peak width.
 Dedicated **High-pass** and **Low-pass** filters offer **12 dB/octave** or **24 dB/octave** Butterworth slopes and
-start bypassed. Select a filter below the graph to edit it, or drag its handle; arrow keys adjust frequency and gain.
-Changes preview live and support undo/redo. The response graph and output spectrum resize with the top panel;
-short and narrow views scroll when needed to keep controls reachable.
+start bypassed. Choose a filter and edit its settings in the left sidebar, or drag its handle; arrow keys adjust
+frequency and gain. Changes preview live and support undo/redo, including rapid drag/release gestures.
+The response graph and output spectrum use the remaining width and resize with the top panel; the sidebar
+scrolls independently when its controls need more height.
 
 Compatible saved four-band WEQ8 settings retain their settings and automation. Older configurations with active
 filters that cannot fit the six-filter design report an error instead of silently discarding or changing those filters.

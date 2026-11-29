@@ -16,6 +16,11 @@ test('equalizer resizes with the panel and reflects undo while its audio context
   const body = page.locator('.equalizer-editor')
   const graph = editor.locator('.soundetch-eq-graph')
   await expect(graph).toBeVisible()
+  const sidebar = editor.locator('.soundetch-eq-sidebar')
+  const sidebarBox = (await sidebar.boundingBox())!
+  const graphBox = (await graph.boundingBox())!
+  expect(sidebarBox.x + sidebarBox.width).toBeLessThanOrEqual(graphBox.x)
+  expect(Math.abs(sidebarBox.y - graphBox.y)).toBeLessThanOrEqual(1)
   await expect
     .poll(() => body.evaluate((element) => element.scrollHeight - element.clientHeight))
     .toBeLessThanOrEqual(1)
@@ -52,6 +57,36 @@ test('equalizer resizes with the panel and reflects undo while its audio context
   await page.keyboard.press('Escape')
   await page.mouse.up()
   await expect(frequency).toHaveValue(draggedFrequency)
+
+  // A release can carry the final position before any intermediate move was delivered.
+  // Native CDP input keeps pointer capture real while making this case deterministic.
+  const input = await page.context().newCDPSession(page)
+  box = (await handle.boundingBox())!
+  const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  const end = { x: start.x + 60, y: start.y - 20 }
+  await input.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...start })
+  await input.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...start, button: 'left', clickCount: 1 })
+  await input.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...end, button: 'left', clickCount: 1 })
+  await input.detach()
+  await expect.poll(async () => Number(await frequency.inputValue())).toBeGreaterThan(Number(draggedFrequency))
+  await expect
+    .poll(async () => {
+      const moved = (await handle.boundingBox())!
+      return Math.abs(moved.x + moved.width / 2 - end.x)
+    })
+    .toBeLessThanOrEqual(1)
+  const rapidFrequency = await frequency.inputValue()
+  const rapidGain = await gain.inputValue()
+
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await page.locator('.effect-chain-open').click()
+  await editor.getByRole('button', { name: 'Band 2', exact: true }).click()
+  await expect(frequency).toHaveValue(rapidFrequency)
+  await expect(gain).toHaveValue(rapidGain)
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(frequency).toHaveValue(draggedFrequency)
+  await page.keyboard.press('ControlOrMeta+Shift+z')
+  await expect(frequency).toHaveValue(rapidFrequency)
 
   await editor.getByRole('button', { name: 'High-pass', exact: true }).click()
   await expect(editor.getByRole('combobox', { name: 'Shape', exact: true })).toBeHidden()

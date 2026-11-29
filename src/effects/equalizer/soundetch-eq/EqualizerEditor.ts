@@ -14,7 +14,7 @@ type Gesture = {
   kind: 'pointer' | 'keyboard' | 'number'
   index: number
   before: EqSpec
-  keys: Set<keyof EqFilterSpec>
+  patch: Partial<EqFilterSpec>
   pointerId?: number
   pointerX?: number
   pointerY?: number
@@ -41,6 +41,8 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
   const grid = gridCanvas.getContext('2d')!
   const spectrum = spectrumCanvas.getContext('2d')!
   const response = responseCanvas.getContext('2d')!
+  const sidebar = document.createElement('div')
+  sidebar.className = 'soundetch-eq-sidebar'
   const selectors = document.createElement('div')
   selectors.className = 'soundetch-eq-bands'
   selectors.setAttribute('role', 'group')
@@ -98,12 +100,13 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
   status.className = 'soundetch-eq-status'
   status.setAttribute('role', 'status')
   status.hidden = true
-  root.append(graph, selectors, controls, hint, status)
+  sidebar.append(selectors, controls, hint, status)
+  root.append(sidebar, graph)
 
   let state = runtime.getState()
   let selected = 0
   let gesture: Gesture | null = null
-  let pending = false
+  let pending: Gesture | null = null
   let disposed = false
   let width = 0
   let height = 0
@@ -153,22 +156,30 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
   const formatValue = (parameter: EqParameter, value: number) =>
     parameter === 'frequency' ? String(Math.round(value)) : String(Number(value.toFixed(parameter === 'Q' ? 2 : 1)))
 
+  function readState() {
+    const next = runtime.getState()
+    const edit = gesture ?? pending
+    // AudioParam.value can still describe the preceding audio quantum.
+    if (edit) Object.assign(next[edit.index], edit.patch)
+    return next
+  }
+
   function updateControls(force = false) {
     const band = state[selected]
     const pass = selected >= 4
     heading.textContent = getBandLabel(selected)
     enabled.checked = !band.bypass
-    enabled.disabled = pending
+    enabled.disabled = pending !== null
     typeLabel.hidden = pass
     slopeLabel.hidden = !pass
     type.value = band.type
     slope.value = String(band.slope)
-    type.disabled = pending
-    slope.disabled = pending
+    type.disabled = pending !== null
+    slope.disabled = pending !== null
     for (const parameter of PARAMETERS) {
       const input = inputs.get(parameter)!
       fields.get(parameter)!.hidden = pass && parameter !== 'frequency'
-      input.disabled = pending || (parameter === 'Q' && band.type !== 'peaking')
+      input.disabled = pending !== null || (parameter === 'Q' && band.type !== 'peaking')
       input.title = parameter === 'Q' && band.type !== 'peaking' ? 'Q is used by peak filters only' : ''
       if (force || gesture?.target !== input) input.value = formatValue(parameter, band[parameter])
     }
@@ -179,12 +190,12 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
       const button = bandButtons[index]
       button.setAttribute('aria-pressed', String(active))
       button.dataset.bypassed = String(filter.bypass)
-      button.disabled = pending
+      button.disabled = pending !== null
       button.title = `${label}: ${filter.bypass ? 'bypassed' : 'enabled'}`
       const handle = handles[index]
       handle.dataset.selected = String(active)
       handle.dataset.bypassed = String(filter.bypass)
-      handle.disabled = pending
+      handle.disabled = pending !== null
       handle.setAttribute(
         'aria-label',
         `${label}, ${formatFrequency(filter.frequency)}${index < 4 ? `, ${Number(filter.gain.toFixed(1))} dB` : ''}, ${filter.bypass ? 'bypassed' : 'enabled'}. Use arrow keys to adjust.`,
@@ -205,20 +216,21 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
   function begin(kind: Gesture['kind'], index: number, target?: HTMLElement, pointerId?: number) {
     if (pending || disposed) return false
     if (gesture) cancelGesture()
-    gesture = { kind, index, before: runtime.getState(), keys: new Set(), target, pointerId }
+    gesture = { kind, index, before: runtime.getState(), patch: {}, target, pointerId }
     return true
   }
 
   function apply(patch: Partial<EqFilterSpec>) {
     if (!gesture) return
-    for (const key of Object.keys(patch) as Array<keyof EqFilterSpec>) gesture.keys.add(key)
+    Object.assign(gesture.patch, patch)
     runtime.setBand(gesture.index, patch)
   }
 
   function restore(current: Gesture) {
     const patch: Partial<EqFilterSpec> = {}
-    for (const key of current.keys) Object.assign(patch, { [key]: current.before[current.index][key] })
-    if (current.keys.size) runtime.setBand(current.index, patch)
+    for (const key of Object.keys(current.patch) as Array<keyof EqFilterSpec>)
+      Object.assign(patch, { [key]: current.before[current.index][key] })
+    runtime.setBand(current.index, patch)
   }
 
   function cancelGesture() {
@@ -235,9 +247,14 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
   function finishGesture() {
     if (!gesture) return
     const current = gesture
+    const spec = readState()
     gesture = null
-    const spec = runtime.getState()
-    if (![...current.keys].some((key) => spec[current.index][key] !== current.before[current.index][key])) {
+    if (
+      !Object.keys(current.patch).some(
+        (key) =>
+          spec[current.index][key as keyof EqFilterSpec] !== current.before[current.index][key as keyof EqFilterSpec],
+      )
+    ) {
       updateControls(true)
       return
     }
@@ -248,20 +265,25 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
           parameters[`band${index + 1}.${parameter.toLowerCase()}`] = spec[index][parameter]
       }
     }
-    pending = true
+    pending = current
+    state = spec
+    bandDirty[current.index] = 1
+    responseDirty = true
+    schedule()
     status.hidden = true
     updateControls(true)
     void context
       .commit(parameters, spec, 'change equalizer')
       .catch((error: unknown) => {
         if (disposed) return
+        pending = null
         restore(current)
         status.textContent = error instanceof Error ? error.message : 'Unable to save equalizer change.'
         status.hidden = false
       })
       .finally(() => {
         if (disposed) return
-        pending = false
+        pending = null
         updateControls(true)
       })
   }
@@ -276,7 +298,7 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
     if (gesture?.kind !== 'pointer' || gesture.pointerId !== event.pointerId) return
     const deltaX = event.clientX - gesture.pointerX!
     const deltaY = event.clientY - gesture.pointerY!
-    if (!gesture.keys.size && deltaX === 0 && deltaY === 0) return
+    if (gesture.patch.frequency === undefined && deltaX === 0 && deltaY === 0) return
     const original = gesture.before[gesture.index]
     const frequency = clamp(
       original.frequency * Math.exp((deltaX / plotWidth()) * logRange),
@@ -341,7 +363,7 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
         event.preventDefault()
         if (!gesture && !begin('keyboard', index, handle)) return
         if (gesture?.kind !== 'keyboard') return
-        const filter = runtime.getState()[index]
+        const filter = state[index]
         const fine = event.shiftKey
         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
           const direction = event.key === 'ArrowLeft' ? -1 : 1
@@ -500,7 +522,7 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
     for (let index = 0; index < 6; index++) {
       const offset = index * RESPONSE_POINTS
       if (bandDirty[index]) {
-        runtime.getFrequencyResponse(index, frequencies, magnitudes, phases)
+        runtime.getFrequencyResponse(state[index], frequencies, magnitudes, phases)
         for (let point = 0; point < RESPONSE_POINTS; point++) {
           bandDb[offset + point] = 20 * Math.log10(Math.max(1e-12, magnitudes[point]))
         }
@@ -572,8 +594,10 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
     frame = 0
     if (disposed || document.hidden || !width || !height || !root.isConnected) return
     // Read stable AudioParams directly: automation need not emit runtime notifications.
+    const edit = gesture ?? pending
     for (let index = 0; index < runtime.parameters.length; index++) {
       for (const parameter of PARAMETERS) {
+        if (edit?.index === index && parameter in edit.patch) continue
         const audioParam = runtime.parameters[index][parameter]
         if (audioParam && state[index][parameter] !== audioParam.value) {
           state[index][parameter] = audioParam.value
@@ -608,7 +632,7 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
 
   const unsubscribe = runtime.subscribe(() => {
     if (disposed) return
-    const next = runtime.getState()
+    const next = readState()
     for (let index = 0; index < next.length; index++) {
       const previous = state[index]
       const band = next[index]

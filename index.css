@@ -3664,13 +3664,30 @@ body.moving-selection * {
 
 .soundetch-eq {
   display: grid;
-  grid-template-rows: minmax(7rem, 1fr) auto auto auto;
-  gap: 0.5rem;
+  grid-template-columns: clamp(10rem, 24%, 16rem) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 0.75rem;
   height: 100%;
-  min-height: 15rem;
+  min-height: 12rem;
   min-width: 0;
   color: var(--color);
   box-sizing: border-box;
+}
+
+.soundetch-eq-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  min-height: 0;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 0.25rem;
+}
+
+.soundetch-eq-sidebar > * {
+  flex: 0 0 auto;
 }
 
 .soundetch-eq-graph {
@@ -3742,7 +3759,7 @@ body.moving-selection * {
 
 .soundetch-eq-bands {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.4rem;
 }
 
@@ -3772,20 +3789,15 @@ body.moving-selection * {
 }
 
 .soundetch-eq-controls {
-  display: flex;
-  align-items: end;
-  flex-wrap: wrap;
-  gap: 0.65rem 1rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
   min-width: 0;
 }
 
-.soundetch-eq-heading,
-.soundetch-eq-enabled {
-  align-self: center;
-}
-
 .soundetch-eq-heading {
-  min-width: 5.5rem;
+  min-width: 0;
 }
 
 .soundetch-eq-enabled {
@@ -3796,7 +3808,9 @@ body.moving-selection * {
 
 .soundetch-eq-field {
   display: grid;
-  flex: 1 1 7.5rem;
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  align-items: center;
   min-width: 0;
   gap: 0.25rem;
   font-size: 0.9rem;
@@ -3805,6 +3819,7 @@ body.moving-selection * {
 .soundetch-eq-field :is(input, select) {
   width: 100%;
   min-width: 0;
+  box-sizing: border-box;
 }
 
 .soundetch-eq :is(button, input, select):disabled {
@@ -3820,20 +3835,12 @@ body.moving-selection * {
 }
 
 @media (max-width: 38rem) {
-  .soundetch-eq {
-    min-height: 24rem;
-  }
-
   .soundetch-eq-bands {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .soundetch-eq-field {
-    flex-basis: calc(50% - 1rem);
-  }
-
-  .soundetch-eq-heading {
-    flex-basis: calc(50% - 1rem);
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

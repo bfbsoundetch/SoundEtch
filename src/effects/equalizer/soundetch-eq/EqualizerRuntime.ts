@@ -67,7 +67,7 @@ export class EqualizerRuntime {
           this.sources[index].Q?.connect(filter.Q)
         }
       }
-      this.configureFilters(filters, band, index)
+      this.configureFilters(filters, band)
       return filters
     })
     this.probes = Array.from({ length: 4 }, () => audioContext.createBiquadFilter())
@@ -83,7 +83,7 @@ export class EqualizerRuntime {
       const before = this.spec[index]
       const after = next[index]
       if (before.type !== after.type || before.slope !== after.slope) {
-        this.configureFilters(this.filters[index], after, index)
+        this.configureFilters(this.filters[index], after)
       }
       reroute ||= before.bypass !== after.bypass || before.slope !== after.slope
     }
@@ -112,8 +112,7 @@ export class EqualizerRuntime {
       }
     }
     this.spec = normalized
-    if (before.type !== after.type || before.slope !== after.slope)
-      this.configureFilters(this.filters[index], after, index)
+    if (before.type !== after.type || before.slope !== after.slope) this.configureFilters(this.filters[index], after)
     if (before.bypass !== after.bypass || before.slope !== after.slope) this.route()
     this.notify()
   }
@@ -133,13 +132,11 @@ export class EqualizerRuntime {
   }
 
   getFrequencyResponse(
-    index: number,
+    band: EqFilterSpec,
     frequencies: Float32Array<ArrayBuffer>,
     magnitudes: Float32Array<ArrayBuffer>,
     phases: Float32Array<ArrayBuffer>,
   ): void {
-    const band = this.spec[index]
-    if (!band) throw new RangeError('Invalid equalizer band index')
     if (magnitudes.length !== frequencies.length || phases.length !== frequencies.length) {
       throw new RangeError('Equalizer response arrays must have equal lengths')
     }
@@ -148,20 +145,17 @@ export class EqualizerRuntime {
       phases.fill(0)
       return
     }
-    const frequency = Math.min(
-      this.audioContext.sampleRate / 2,
-      Math.max(0, this.parameters[index].frequency?.value ?? band.frequency),
-    )
-    if (index < 4) {
+    const frequency = Math.min(this.audioContext.sampleRate / 2, Math.max(0, band.frequency))
+    if (band.type !== 'highpass' && band.type !== 'lowpass') {
       const probe = this.probes[0]
       probe.type = band.type
       probe.frequency.value = frequency
-      probe.gain.value = this.parameters[index].gain?.value ?? band.gain
-      probe.Q.value = this.parameters[index].Q?.value ?? band.Q
+      probe.gain.value = band.gain
+      probe.Q.value = band.Q
       probe.getFrequencyResponse(frequencies, magnitudes, phases)
       return
     }
-    this.configureFilters(this.probes, band, index)
+    this.configureFilters(this.probes, band)
     const count = band.slope === 24 ? 4 : 2
     if (this.responseMagnitudes.length !== frequencies.length) {
       this.responseMagnitudes = new Float32Array(frequencies.length)
@@ -203,8 +197,8 @@ export class EqualizerRuntime {
     }
   }
 
-  private configureFilters(filters: BiquadFilterNode[], band: EqFilterSpec, index: number): void {
-    if (index < 4) {
+  private configureFilters(filters: BiquadFilterNode[], band: EqFilterSpec): void {
+    if (band.type !== 'highpass' && band.type !== 'lowpass') {
       filters[0].type = band.type
       return
     }

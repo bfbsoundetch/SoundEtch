@@ -68,7 +68,12 @@ describe('EqualizerRuntime rendered filters', () => {
         expect(harness.renderDb()).toBeCloseTo(expected, 2)
         const magnitudes = new Float32Array(1)
         const phases = new Float32Array(1)
-        harness.runtime.getFrequencyResponse(index, new Float32Array([frequency]), magnitudes, phases)
+        harness.runtime.getFrequencyResponse(
+          harness.runtime.getState()[index],
+          new Float32Array([frequency]),
+          magnitudes,
+          phases,
+        )
         expect(20 * Math.log10(magnitudes[0])).toBeCloseTo(expected, 4)
         const ratio = Math.tan((Math.PI * frequency) / SAMPLE_RATE) / Math.tan((Math.PI * 1000) / SAMPLE_RATE)
         const sectionQs = slope === 24 ? [0.541196100146197, 1.306562964876377] : [Math.SQRT1_2]
@@ -91,7 +96,12 @@ describe('EqualizerRuntime rendered filters', () => {
       expect(harness.renderDb()).toBeCloseTo(0, 3)
       const magnitudes = new Float32Array(3)
       const phases = new Float32Array(3)
-      harness.runtime.getFrequencyResponse(1, new Float32Array([100, 1000, 10000]), magnitudes, phases)
+      harness.runtime.getFrequencyResponse(
+        harness.runtime.getState()[1],
+        new Float32Array([100, 1000, 10000]),
+        magnitudes,
+        phases,
+      )
       expect(Array.from(magnitudes)).toEqual([1, 1, 1])
       expect(Array.from(phases)).toEqual([0, 0, 0])
       harness.runtime.setBand(1, { bypass: false, gain: -9 })
@@ -121,8 +131,26 @@ describe('EqualizerRuntime rendered filters', () => {
       expect(wide).toBeGreaterThan(9)
       expect(narrow).toBeLessThan(0.1)
       const magnitudes = new Float32Array(1)
-      harness.runtime.getFrequencyResponse(1, new Float32Array([1000]), magnitudes, new Float32Array(1))
+      harness.runtime.getFrequencyResponse(
+        harness.runtime.getState()[1],
+        new Float32Array([1000]),
+        magnitudes,
+        new Float32Array(1),
+      )
       expect(20 * Math.log10(magnitudes[0])).toBeCloseTo(12, 4)
+    } finally {
+      harness.dispose()
+    }
+  })
+
+  test('plots the requested edit without sampling or retuning the audio-thread parameters', () => {
+    const harness = createHarness(isolatedBand(1, { type: 'peaking', frequency: 1000, gain: 0 }))
+    try {
+      const edited = { ...harness.runtime.getState()[1], frequency: 2000, gain: 9 }
+      const magnitudes = new Float32Array(1)
+      harness.runtime.getFrequencyResponse(edited, new Float32Array([2000]), magnitudes, new Float32Array(1))
+      expect(20 * Math.log10(magnitudes[0])).toBeCloseTo(9, 4)
+      expect(harness.renderDb()).toBeCloseTo(0, 3)
     } finally {
       harness.dispose()
     }
