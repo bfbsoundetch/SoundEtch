@@ -3657,12 +3657,182 @@ body.moving-selection * {
 }
 
 .equalizer-editor {
-  padding: 1rem;
+  padding: 0.75rem;
+  box-sizing: border-box;
+  overscroll-behavior: contain;
+}
+
+.soundetch-eq {
+  display: grid;
+  grid-template-rows: minmax(10rem, 1fr) auto auto auto auto;
+  gap: 0.65rem;
+  height: 100%;
+  min-height: 24rem;
+  min-width: 0;
+  color: var(--color);
   box-sizing: border-box;
 }
 
-.equalizer-editor weq8-ui {
-  min-height: 100%;
+.soundetch-eq-graph {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--bg-color);
+  box-shadow: inset 0 0 0 1px var(--alt-background);
+}
+
+.soundetch-eq-graph canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.soundetch-eq-handle {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  font: bold 0.75rem system-ui, sans-serif;
+  color: var(--color);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  z-index: 1;
+}
+
+.soundetch-eq-handle::before {
+  content: '';
+  position: absolute;
+  inset: 0.4rem;
+  border: 1px solid var(--color);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--eq-band-color) 45%, var(--bg-color));
+  z-index: -1;
+}
+
+.soundetch-eq-handle[data-selected='true'] {
+  z-index: 2;
+}
+
+.soundetch-eq-handle[data-selected='true']::before {
+  border-width: 2px;
+  box-shadow: 0 0 0 2px var(--bg-color);
+}
+
+.soundetch-eq-handle[data-bypassed='true']::before {
+  background: var(--bg-color);
+  border-style: dashed;
+}
+
+.soundetch-eq-handle:active {
+  cursor: grabbing;
+}
+
+.soundetch-eq-handle:focus-visible {
+  outline-offset: -3px;
+}
+
+.soundetch-eq-bands {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.soundetch-eq-band {
+  padding: 0.5rem 0.25rem;
+  min-width: 0;
+  border: 1px solid var(--alt-background);
+  border-bottom: 3px solid color-mix(in srgb, var(--eq-band-color) 65%, var(--color));
+  background: var(--button-bg);
+  text-align: center;
+  font: inherit;
+  cursor: pointer;
+}
+
+.soundetch-eq-band[aria-pressed='true'] {
+  border-color: var(--color);
+  background: var(--alt-background);
+  font-weight: bold;
+}
+
+.soundetch-eq-band[data-bypassed='true'] {
+  border-bottom-style: dashed;
+}
+
+.soundetch-eq-band:hover {
+  background: var(--clickable-hover);
+}
+
+.soundetch-eq-controls {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 0.65rem 1rem;
+  min-width: 0;
+}
+
+.soundetch-eq-heading,
+.soundetch-eq-enabled {
+  align-self: center;
+}
+
+.soundetch-eq-heading {
+  min-width: 5.5rem;
+}
+
+.soundetch-eq-enabled {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.soundetch-eq-field {
+  display: grid;
+  flex: 1 1 7.5rem;
+  min-width: 0;
+  gap: 0.25rem;
+  font-size: 0.9rem;
+}
+
+.soundetch-eq-field :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+
+.soundetch-eq :is(button, input, select):disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.soundetch-eq-hint,
+.soundetch-eq-status {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--muted-text-color);
+}
+
+@media (max-width: 38rem) {
+  .soundetch-eq {
+    min-height: 29rem;
+  }
+
+  .soundetch-eq-bands {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .soundetch-eq-field {
+    flex-basis: calc(50% - 1rem);
+  }
+
+  .soundetch-eq-heading {
+    flex-basis: calc(50% - 1rem);
+  }
 }
 
 .effect-parameter-control {
