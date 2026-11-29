@@ -3664,10 +3664,10 @@ body.moving-selection * {
 
 .soundetch-eq {
   display: grid;
-  grid-template-rows: minmax(10rem, 1fr) auto auto auto auto;
-  gap: 0.65rem;
+  grid-template-rows: minmax(7rem, 1fr) auto auto auto;
+  gap: 0.5rem;
   height: 100%;
-  min-height: 24rem;
+  min-height: 15rem;
   min-width: 0;
   color: var(--color);
   box-sizing: border-box;
@@ -3698,7 +3698,9 @@ body.moving-selection * {
   height: 2.75rem;
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  font: bold 0.75rem system-ui, sans-serif;
+  font:
+    bold 0.75rem system-ui,
+    sans-serif;
   color: var(--color);
   cursor: grab;
   touch-action: none;
@@ -3819,7 +3821,7 @@ body.moving-selection * {
 
 @media (max-width: 38rem) {
   .soundetch-eq {
-    min-height: 29rem;
+    min-height: 24rem;
   }
 
   .soundetch-eq-bands {

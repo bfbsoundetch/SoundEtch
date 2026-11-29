@@ -19,6 +19,20 @@ Try it at [soundetch.org](https://soundetch.org).
 - Automatic saving; accidentally closing the page won't destroy your progress.
 - Optional cloud backup with your DropBox or S3-compatible storage.
 
+## Equalizer
+
+Add **Equalizer** from a track's **Effects** chain or Output's **Audio** chain. SoundEtch EQ lives in
+`src/effects/equalizer/soundetch-eq` and replaces the patched WEQ8 dependency.
+
+Four bands each offer **Peak**, **Low shelf**, or **High shelf**, plus frequency and gain; **Q** controls peak width.
+Dedicated **High-pass** and **Low-pass** filters offer **12 dB/octave** or **24 dB/octave** Butterworth slopes and
+start bypassed. Select a filter below the graph to edit it, or drag its handle; arrow keys adjust frequency and gain.
+Changes preview live and support undo/redo. The response graph and output spectrum resize with the top panel;
+short and narrow views scroll when needed to keep controls reachable.
+
+Compatible saved four-band WEQ8 settings retain their settings and automation. Older configurations with active
+filters that cannot fit the six-filter design report an error instead of silently discarding or changing those filters.
+
 ## Development
 
 Detailed behavior, testing, and deployment documentation lives in [AGENTS.md](AGENTS.md).
@@ -37,7 +51,6 @@ SoundEtch stands on the shoulders of many open-source projects. We are grateful 
 ### Effects
 
 - [AudioJS Dynamics](https://github.com/audiojs/dynamics) — the De-esser, Limiter, and Gate effects are adapted from it (MIT licensed, by Dmitry Iv)
-- [WEQ8](https://github.com/teropa/weq8) — parametric equalizer
 - [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) — noise reduction
 
 ### Media Import & Export
@@ -59,4 +72,4 @@ SoundEtch stands on the shoulders of many open-source projects. We are grateful 
 
 - [TF3RDL](https://ko-fi.com/tf3rdl) — spectrum analysis
 
-WEQ8 and web-demuxer packages via patched forks. Full license texts: [Third-party notices](public/THIRD_PARTY_NOTICES.txt).
+The web-demuxer package is used via a patched fork. Full license texts: [Third-party notices](public/THIRD_PARTY_NOTICES.txt).

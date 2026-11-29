@@ -1,7 +1,6 @@
 {
   "dependencies": {
     "@bfbsoundetch/web-demuxer": "^4.0.1",
-    "@bfbsoundetch/weq8": "^0.3.1",
     "@descript/web-audio-js": "^0.15.3-patched.6",
     "@mediabunny/aac-encoder": "^1.45.4",
     "fft.js": "4.0.4",

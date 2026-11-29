@@ -57,7 +57,11 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
   const typeLabel = document.createElement('label')
   typeLabel.className = 'soundetch-eq-field'
   const type = document.createElement('select')
-  for (const [value, label] of [['peaking', 'Peak'], ['lowshelf', 'Low shelf'], ['highshelf', 'High shelf']]) {
+  for (const [value, label] of [
+    ['peaking', 'Peak'],
+    ['lowshelf', 'Low shelf'],
+    ['highshelf', 'High shelf'],
+  ]) {
     type.add(new Option(label, value))
   }
   typeLabel.append('Shape', type)
@@ -88,7 +92,8 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
   controls.append(heading, enabledLabel, typeLabel, slopeLabel, ...fields.values())
   const hint = document.createElement('p')
   hint.className = 'soundetch-eq-hint'
-  hint.textContent = 'Drag a filter to adjust it. Arrow keys: frequency / gain; Shift: fine adjustment. Escape: cancel. Spectrum shows output.'
+  hint.textContent =
+    'Drag a filter to adjust it. Arrow keys: frequency / gain; Shift: fine adjustment. Escape: cancel. Spectrum shows output.'
   const status = document.createElement('p')
   status.className = 'soundetch-eq-status'
   status.setAttribute('role', 'status')
@@ -110,7 +115,7 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
   let gridDirty = true
   let controlsDirty = true
   let colors = { text: '', muted: '', spectrum: '' }
-  const maxFrequency = Math.min(24000, runtime.audioContext.sampleRate / 2 * 0.9999)
+  const maxFrequency = Math.min(24000, (runtime.audioContext.sampleRate / 2) * 0.9999)
   const logRange = Math.log(maxFrequency / MIN_FREQUENCY)
   inputs.get('frequency')!.max = String(Math.floor(maxFrequency))
   const frequencies = new Float32Array(RESPONSE_POINTS)
@@ -121,7 +126,7 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
   const bandDirty = new Uint8Array(6).fill(1)
   const responseX = new Float32Array(RESPONSE_POINTS)
   for (let i = 0; i < RESPONSE_POINTS; i++) {
-    frequencies[i] = MIN_FREQUENCY * Math.exp(logRange * i / (RESPONSE_POINTS - 1))
+    frequencies[i] = MIN_FREQUENCY * Math.exp((logRange * i) / (RESPONSE_POINTS - 1))
   }
   const analyser = runtime.audioContext.createAnalyser()
   analyser.fftSize = 4096
@@ -140,10 +145,13 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
   const plotWidth = () => Math.max(1, width - 68)
   const plotTop = () => 16
   const plotHeight = () => Math.max(1, height - 42)
-  const frequencyX = (frequency: number) => plotLeft() + Math.log(clamp(frequency, MIN_FREQUENCY, maxFrequency) / MIN_FREQUENCY) / logRange * plotWidth()
-  const gainY = (gain: number) => plotTop() + (GAIN_RANGE - gain) / (2 * GAIN_RANGE) * plotHeight()
-  const formatFrequency = (value: number) => value >= 1000 ? `${Number((value / 1000).toFixed(2))} kHz` : `${Math.round(value)} Hz`
-  const formatValue = (parameter: EqParameter, value: number) => parameter === 'frequency' ? String(Math.round(value)) : String(Number(value.toFixed(parameter === 'Q' ? 2 : 1)))
+  const frequencyX = (frequency: number) =>
+    plotLeft() + (Math.log(clamp(frequency, MIN_FREQUENCY, maxFrequency) / MIN_FREQUENCY) / logRange) * plotWidth()
+  const gainY = (gain: number) => plotTop() + ((GAIN_RANGE - gain) / (2 * GAIN_RANGE)) * plotHeight()
+  const formatFrequency = (value: number) =>
+    value >= 1000 ? `${Number((value / 1000).toFixed(2))} kHz` : `${Math.round(value)} Hz`
+  const formatValue = (parameter: EqParameter, value: number) =>
+    parameter === 'frequency' ? String(Math.round(value)) : String(Number(value.toFixed(parameter === 'Q' ? 2 : 1)))
 
   function updateControls(force = false) {
     const band = state[selected]
@@ -177,7 +185,10 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
       handle.dataset.selected = String(active)
       handle.dataset.bypassed = String(filter.bypass)
       handle.disabled = pending
-      handle.setAttribute('aria-label', `${label}, ${formatFrequency(filter.frequency)}${index < 4 ? `, ${Number(filter.gain.toFixed(1))} dB` : ''}, ${filter.bypass ? 'bypassed' : 'enabled'}. Use arrow keys to adjust.`)
+      handle.setAttribute(
+        'aria-label',
+        `${label}, ${formatFrequency(filter.frequency)}${index < 4 ? `, ${Number(filter.gain.toFixed(1))} dB` : ''}, ${filter.bypass ? 'bypassed' : 'enabled'}. Use arrow keys to adjust.`,
+      )
     }
     controlsDirty = false
   }
@@ -233,22 +244,26 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
     const parameters: Record<string, number> = {}
     for (let index = 0; index < runtime.parameters.length; index++) {
       for (const parameter of PARAMETERS) {
-        if (runtime.parameters[index][parameter]) parameters[`band${index + 1}.${parameter.toLowerCase()}`] = spec[index][parameter]
+        if (runtime.parameters[index][parameter])
+          parameters[`band${index + 1}.${parameter.toLowerCase()}`] = spec[index][parameter]
       }
     }
     pending = true
     status.hidden = true
     updateControls(true)
-    void context.commit(parameters, spec, 'change equalizer').catch((error: unknown) => {
-      if (disposed) return
-      restore(current)
-      status.textContent = error instanceof Error ? error.message : 'Unable to save equalizer change.'
-      status.hidden = false
-    }).finally(() => {
-      if (disposed) return
-      pending = false
-      updateControls(true)
-    })
+    void context
+      .commit(parameters, spec, 'change equalizer')
+      .catch((error: unknown) => {
+        if (disposed) return
+        restore(current)
+        status.textContent = error instanceof Error ? error.message : 'Unable to save equalizer change.'
+        status.hidden = false
+      })
+      .finally(() => {
+        if (disposed) return
+        pending = false
+        updateControls(true)
+      })
   }
 
   function change(patch: Partial<EqFilterSpec>) {
@@ -263,9 +278,13 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
     const deltaY = event.clientY - gesture.pointerY!
     if (!gesture.keys.size && deltaX === 0 && deltaY === 0) return
     const original = gesture.before[gesture.index]
-    const frequency = clamp(original.frequency * Math.exp(deltaX / plotWidth() * logRange), MIN_FREQUENCY, maxFrequency)
+    const frequency = clamp(
+      original.frequency * Math.exp((deltaX / plotWidth()) * logRange),
+      MIN_FREQUENCY,
+      maxFrequency,
+    )
     const patch: Partial<EqFilterSpec> = { frequency }
-    if (gesture.index < 4) patch.gain = clamp(original.gain - deltaY / plotHeight() * GAIN_RANGE * 2, -15, 15)
+    if (gesture.index < 4) patch.gain = clamp(original.gain - (deltaY / plotHeight()) * GAIN_RANGE * 2, -15, 15)
     apply(patch)
   }
 
@@ -282,47 +301,78 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
     button.style.setProperty('--eq-band-color', `var(--waveform-${index})`)
     button.addEventListener('click', () => select(index), listenerOptions)
     handle.addEventListener('focus', () => select(index), listenerOptions)
-    handle.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0 || pending) return
-      event.preventDefault()
-      select(index)
-      handle.focus({ preventScroll: true })
-      if (!begin('pointer', index, handle, event.pointerId)) return
-      gesture!.pointerX = event.clientX
-      gesture!.pointerY = event.clientY
-      handle.setPointerCapture(event.pointerId)
-    }, listenerOptions)
+    handle.addEventListener(
+      'pointerdown',
+      (event) => {
+        if (event.button !== 0 || pending) return
+        event.preventDefault()
+        select(index)
+        handle.focus({ preventScroll: true })
+        if (!begin('pointer', index, handle, event.pointerId)) return
+        gesture!.pointerX = event.clientX
+        gesture!.pointerY = event.clientY
+        handle.setPointerCapture(event.pointerId)
+      },
+      listenerOptions,
+    )
     handle.addEventListener('pointermove', movePointer, listenerOptions)
-    handle.addEventListener('pointerup', (event) => {
-      if (gesture?.kind !== 'pointer' || gesture.pointerId !== event.pointerId) return
-      movePointer(event)
-      finishGesture()
-      if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId)
-    }, listenerOptions)
+    handle.addEventListener(
+      'pointerup',
+      (event) => {
+        if (gesture?.kind !== 'pointer' || gesture.pointerId !== event.pointerId) return
+        movePointer(event)
+        finishGesture()
+        if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId)
+      },
+      listenerOptions,
+    )
     handle.addEventListener('pointercancel', cancelGesture, listenerOptions)
-    handle.addEventListener('lostpointercapture', () => {
-      if (gesture?.kind === 'pointer' && gesture.target === handle) cancelGesture()
-    }, listenerOptions)
-    handle.addEventListener('keydown', (event) => {
-      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key) || pending) return
-      event.preventDefault()
-      if (!gesture && !begin('keyboard', index, handle)) return
-      if (gesture?.kind !== 'keyboard') return
-      const filter = runtime.getState()[index]
-      const fine = event.shiftKey
-      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-        const direction = event.key === 'ArrowLeft' ? -1 : 1
-        apply({ frequency: clamp(filter.frequency * Math.pow(2, direction / (fine ? 120 : 12)), MIN_FREQUENCY, maxFrequency) })
-      } else if (index < 4) {
-        apply({ gain: clamp(filter.gain + (event.key === 'ArrowUp' ? 1 : -1) * (fine ? 0.1 : 0.5), -15, 15) })
-      }
-    }, listenerOptions)
-    handle.addEventListener('keyup', (event) => {
-      if (gesture?.kind === 'keyboard' && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) finishGesture()
-    }, listenerOptions)
-    handle.addEventListener('blur', () => {
-      if (gesture?.target === handle) cancelGesture()
-    }, listenerOptions)
+    handle.addEventListener(
+      'lostpointercapture',
+      () => {
+        if (gesture?.kind === 'pointer' && gesture.target === handle) cancelGesture()
+      },
+      listenerOptions,
+    )
+    handle.addEventListener(
+      'keydown',
+      (event) => {
+        if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key) || pending) return
+        event.preventDefault()
+        if (!gesture && !begin('keyboard', index, handle)) return
+        if (gesture?.kind !== 'keyboard') return
+        const filter = runtime.getState()[index]
+        const fine = event.shiftKey
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+          const direction = event.key === 'ArrowLeft' ? -1 : 1
+          apply({
+            frequency: clamp(
+              filter.frequency * Math.pow(2, direction / (fine ? 120 : 12)),
+              MIN_FREQUENCY,
+              maxFrequency,
+            ),
+          })
+        } else if (index < 4) {
+          apply({ gain: clamp(filter.gain + (event.key === 'ArrowUp' ? 1 : -1) * (fine ? 0.1 : 0.5), -15, 15) })
+        }
+      },
+      listenerOptions,
+    )
+    handle.addEventListener(
+      'keyup',
+      (event) => {
+        if (gesture?.kind === 'keyboard' && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key))
+          finishGesture()
+      },
+      listenerOptions,
+    )
+    handle.addEventListener(
+      'blur',
+      () => {
+        if (gesture?.target === handle) cancelGesture()
+      },
+      listenerOptions,
+    )
     handles.push(handle)
     bandButtons.push(button)
     graph.appendChild(handle)
@@ -332,36 +382,56 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
   type.addEventListener('change', () => change({ type: type.value as EqFilterSpec['type'] }), listenerOptions)
   slope.addEventListener('change', () => change({ slope: Number(slope.value) as 12 | 24 }), listenerOptions)
   for (const [parameter, input] of inputs) {
-    input.addEventListener('input', () => {
-      if (!gesture && !begin('number', selected, input)) return
-      if (gesture?.target !== input || !input.validity.valid || !Number.isFinite(input.valueAsNumber)) return
-      apply({ [parameter]: input.valueAsNumber })
-    }, listenerOptions)
-    input.addEventListener('change', () => {
-      if (gesture?.target !== input) return
-      if (input.validity.valid && Number.isFinite(input.valueAsNumber)) finishGesture()
-      else cancelGesture()
-    }, listenerOptions)
-    input.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') {
-        event.preventDefault()
-        if (gesture?.target === input) {
-          if (input.validity.valid) finishGesture()
-          else cancelGesture()
+    input.addEventListener(
+      'input',
+      () => {
+        if (!gesture && !begin('number', selected, input)) return
+        if (gesture?.target !== input || !input.validity.valid || !Number.isFinite(input.valueAsNumber)) return
+        apply({ [parameter]: input.valueAsNumber })
+      },
+      listenerOptions,
+    )
+    input.addEventListener(
+      'change',
+      () => {
+        if (gesture?.target !== input) return
+        if (input.validity.valid && Number.isFinite(input.valueAsNumber)) finishGesture()
+        else cancelGesture()
+      },
+      listenerOptions,
+    )
+    input.addEventListener(
+      'keydown',
+      (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault()
+          if (gesture?.target === input) {
+            if (input.validity.valid) finishGesture()
+            else cancelGesture()
+          }
         }
-      }
-    }, listenerOptions)
-    input.addEventListener('blur', () => {
-      if (gesture?.target === input) cancelGesture()
-      updateControls()
-    }, listenerOptions)
+      },
+      listenerOptions,
+    )
+    input.addEventListener(
+      'blur',
+      () => {
+        if (gesture?.target === input) cancelGesture()
+        updateControls()
+      },
+      listenerOptions,
+    )
   }
-  root.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || !gesture) return
-    event.preventDefault()
-    event.stopPropagation()
-    cancelGesture()
-  }, listenerOptions)
+  root.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key !== 'Escape' || !gesture) return
+      event.preventDefault()
+      event.stopPropagation()
+      cancelGesture()
+    },
+    listenerOptions,
+  )
   window.addEventListener('blur', cancelGesture, listenerOptions)
 
   function positionHandles() {
@@ -542,8 +612,14 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
     for (let index = 0; index < next.length; index++) {
       const previous = state[index]
       const band = next[index]
-      if (previous.frequency !== band.frequency || previous.gain !== band.gain || previous.Q !== band.Q ||
-          previous.type !== band.type || previous.slope !== band.slope || previous.bypass !== band.bypass) {
+      if (
+        previous.frequency !== band.frequency ||
+        previous.gain !== band.gain ||
+        previous.Q !== band.Q ||
+        previous.type !== band.type ||
+        previous.slope !== band.slope ||
+        previous.bypass !== band.bypass
+      ) {
         bandDirty[index] = 1
       }
     }
@@ -563,11 +639,11 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
       canvas.getContext('2d')!.setTransform(ratio, 0, 0, ratio, 0, 0)
     }
     for (let point = 0; point < RESPONSE_POINTS; point++) {
-      responseX[point] = plotLeft() + point / (RESPONSE_POINTS - 1) * plotWidth()
+      responseX[point] = plotLeft() + (point / (RESPONSE_POINTS - 1)) * plotWidth()
     }
     for (let bin = 1; bin < spectrumX.length; bin++) {
-      const frequency = bin * runtime.audioContext.sampleRate / analyser.fftSize
-      spectrumX[bin] = plotLeft() + Math.log(frequency / MIN_FREQUENCY) / logRange * plotWidth()
+      const frequency = (bin * runtime.audioContext.sampleRate) / analyser.fftSize
+      spectrumX[bin] = plotLeft() + (Math.log(frequency / MIN_FREQUENCY) / logRange) * plotWidth()
     }
     readColors()
     positionHandles()
@@ -575,32 +651,44 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
   })
   observer.observe(graph)
   const colorScheme = matchMedia('(prefers-color-scheme: dark)')
-  colorScheme.addEventListener('change', () => {
-    readColors()
-    schedule()
-  }, listenerOptions)
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
+  colorScheme.addEventListener(
+    'change',
+    () => {
+      readColors()
+      schedule()
+    },
+    listenerOptions,
+  )
+  document.addEventListener(
+    'visibilitychange',
+    () => {
+      if (document.hidden) {
+        cancelGesture()
+        cancelAnimationFrame(frame)
+        frame = 0
+      } else schedule()
+    },
+    listenerOptions,
+  )
+  context.signal.addEventListener(
+    'abort',
+    () => {
       cancelGesture()
+      disposed = true
       cancelAnimationFrame(frame)
-      frame = 0
-    } else schedule()
-  }, listenerOptions)
-  context.signal.addEventListener('abort', () => {
-    cancelGesture()
-    disposed = true
-    cancelAnimationFrame(frame)
-    observer.disconnect()
-    unsubscribe()
-    try {
-      runtime.output.disconnect(analyser)
-    } catch (error) {
-      // Context replacement can dispose the old runtime before its editor is aborted.
-      if (!(error instanceof DOMException) || error.name !== 'InvalidAccessError') throw error
-    } finally {
-      analyser.disconnect()
-    }
-  }, { once: true })
+      observer.disconnect()
+      unsubscribe()
+      try {
+        runtime.output.disconnect(analyser)
+      } catch (error) {
+        // Context replacement can dispose the old runtime before its editor is aborted.
+        if (!(error instanceof DOMException) || error.name !== 'InvalidAccessError') throw error
+      } finally {
+        analyser.disconnect()
+      }
+    },
+    { once: true },
+  )
   updateControls(true)
   return root
 }

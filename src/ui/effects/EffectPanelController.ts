@@ -228,6 +228,7 @@ export class EffectPanelController {
       for (const [name, sequence] of Object.entries(effectData.params)) {
         const parameter = parameters[name]
         if (parameter) {
+          parameter.value = sequence.initialValue
           parameter.setValueAtTime(sequence.initialValue, audioContext.currentTime)
         }
       }
@@ -392,7 +393,13 @@ export class EffectPanelController {
     }
     session.module.setState?.(effectData.state)
     for (const [name, sequence] of Object.entries(effectData.params)) {
-      session.parameters[name]?.setValueAtTime(sequence.initialValue, session.audioContext.currentTime)
+      const parameter = session.parameters[name]
+      if (parameter) {
+        // An owned editor has no playback automation. Its context may be suspended,
+        // so update the intrinsic value too instead of waiting for the audio clock.
+        parameter.value = sequence.initialValue
+        parameter.setValueAtTime(sequence.initialValue, session.audioContext.currentTime)
+      }
     }
   }
 

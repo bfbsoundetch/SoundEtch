@@ -11,6 +11,7 @@ import { ParameterValueSequence, ParamValueTransition } from './ParameterValueSe
 import { BoostEffect } from './gain/GainEffects'
 import { EqualizerEffectMetadata } from './equalizer/EqualizerMetadata'
 import { EqualizerEffect } from './equalizer/EqualizerEffect'
+import type { EqSpec } from './equalizer/soundetch-eq/spec'
 import { RawDataAudioContext } from '@descript/web-audio-js'
 import { vi } from 'vitest'
 
@@ -159,27 +160,23 @@ describe('effect module connections', () => {
     const context = audioContext as unknown as BaseAudioContext
     const effect = new EqualizerEffect()
     const firstParameters = await effect.getParameters(context)
-    const state = EqualizerEffectMetadata.createDefaultState?.() as Array<{
-      type: string
-      frequency: number
-      gain: number
-      Q: number
-      bypass: boolean
-    }>
+    const state = EqualizerEffectMetadata.createDefaultState?.() as EqSpec
 
     firstParameters['band1.frequency'].value = 4321
     state[0].frequency = 1234
-    state[0].type = 'noop'
+    state[0].type = 'peaking'
     state[1].bypass = true
+    state[4].bypass = false
+    state[4].slope = 24
     effect.setState(state)
     const secondParameters = await effect.getParameters(context)
     const destination = audioContext.createGain()
     const input = await effect.connect(context, destination as unknown as AudioNode)
 
-    expect(Object.keys(firstParameters)).toHaveLength(24)
+    expect(Object.keys(firstParameters)).toHaveLength(14)
     expect(secondParameters['band1.frequency']).toBe(firstParameters['band1.frequency'])
     expect(secondParameters['band1.frequency'].value).toBe(4321)
-    expect(secondParameters['band8.q']).toBe(firstParameters['band8.q'])
+    expect(secondParameters['band6.frequency']).toBe(firstParameters['band6.frequency'])
     expect(input.context).toBe(context)
     effect.disconnect()
   })
