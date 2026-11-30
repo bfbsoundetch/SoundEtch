@@ -106,7 +106,8 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
   let state = runtime.getState()
   let selected = 0
   let gesture: Gesture | null = null
-  let pending: Gesture | null = null
+  /** Finished edits whose saves are still settling, oldest first. */
+  const pending: Gesture[] = []
   let disposed = false
   let width = 0
   let height = 0
@@ -158,10 +159,15 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
 
   function readState() {
     const next = runtime.getState()
-    const edit = gesture ?? pending
-    // AudioParam.value can still describe the preceding audio quantum.
-    if (edit) Object.assign(next[edit.index], edit.patch)
+    // AudioParam.value can lag a fresh edit, and each settling save reloads its own older snapshot.
+    for (const edit of pending) Object.assign(next[edit.index], edit.patch)
+    if (gesture) Object.assign(next[gesture.index], gesture.patch)
     return next
+  }
+
+  function editing(index: number, parameter: EqParameter) {
+    if (gesture?.index === index && parameter in gesture.patch) return true
+    return pending.some((edit) => edit.index === index && parameter in edit.patch)
   }
 
   function updateControls(force = false) {
@@ -169,17 +175,14 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
     const pass = selected >= 4
     heading.textContent = getBandLabel(selected)
     enabled.checked = !band.bypass
-    enabled.disabled = pending !== null
     typeLabel.hidden = pass
     slopeLabel.hidden = !pass
     type.value = band.type
     slope.value = String(band.slope)
-    type.disabled = pending !== null
-    slope.disabled = pending !== null
     for (const parameter of PARAMETERS) {
       const input = inputs.get(parameter)!
       fields.get(parameter)!.hidden = pass && parameter !== 'frequency'
-      input.disabled = pending !== null || (parameter === 'Q' && band.type !== 'peaking')
+      input.disabled = parameter === 'Q' && band.type !== 'peaking'
       input.title = parameter === 'Q' && band.type !== 'peaking' ? 'Q is used by peak filters only' : ''
       if (force || gesture?.target !== input) input.value = formatValue(parameter, band[parameter])
     }
@@ -190,12 +193,10 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
       const button = bandButtons[index]
       button.setAttribute('aria-pressed', String(active))
       button.dataset.bypassed = String(filter.bypass)
-      button.disabled = pending !== null
       button.title = `${label}: ${filter.bypass ? 'bypassed' : 'enabled'}`
       const handle = handles[index]
       handle.dataset.selected = String(active)
       handle.dataset.bypassed = String(filter.bypass)
-      handle.disabled = pending !== null
       handle.setAttribute(
         'aria-label',
         `${label}, ${formatFrequency(filter.frequency)}${index < 4 ? `, ${Number(filter.gain.toFixed(1))} dB` : ''}, ${filter.bypass ? 'bypassed' : 'enabled'}. Use arrow keys to adjust.`,
@@ -214,9 +215,9 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
   }
 
   function begin(kind: Gesture['kind'], index: number, target?: HTMLElement, pointerId?: number) {
-    if (pending || disposed) return false
+    if (disposed) return false
     if (gesture) cancelGesture()
-    gesture = { kind, index, before: runtime.getState(), patch: {}, target, pointerId }
+    gesture = { kind, index, before: readState(), patch: {}, target, pointerId }
     return true
   }
 
@@ -265,26 +266,32 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
           parameters[`band${index + 1}.${parameter.toLowerCase()}`] = spec[index][parameter]
       }
     }
-    pending = current
+    pending.push(current)
     state = spec
     bandDirty[current.index] = 1
     responseDirty = true
     schedule()
     status.hidden = true
     updateControls(true)
+    let failure: unknown = null
     void context
       .commit(parameters, spec, 'change equalizer')
       .catch((error: unknown) => {
-        if (disposed) return
-        pending = null
-        restore(current)
-        status.textContent = error instanceof Error ? error.message : 'Unable to save equalizer change.'
-        status.hidden = false
+        failure = error
       })
       .finally(() => {
         if (disposed) return
-        pending = null
-        updateControls(true)
+        pending.splice(pending.indexOf(current), 1)
+        if (failure !== null) {
+          restore(current)
+          status.textContent = failure instanceof Error ? failure.message : 'Unable to save equalizer change.'
+          status.hidden = false
+        }
+        // This save reloaded its own snapshot into the runtime; edits made since must survive it.
+        for (const edit of pending) runtime.setBand(edit.index, edit.patch)
+        if (gesture) runtime.setBand(gesture.index, gesture.patch)
+        syncState()
+        updateControls()
       })
   }
 
@@ -335,7 +342,7 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
     handle.addEventListener(
       'pointerdown',
       (event) => {
-        if (event.button !== 0 || pending) return
+        if (event.button !== 0) return
         event.preventDefault()
         select(index)
         handle.focus({ preventScroll: true })
@@ -355,7 +362,7 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
     handle.addEventListener(
       'keydown',
       (event) => {
-        if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key) || pending) return
+        if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return
         event.preventDefault()
         if (!gesture && !begin('keyboard', index, handle)) return
         if (gesture?.kind !== 'keyboard') return
@@ -586,14 +593,20 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
     spectrum.restore()
   }
 
+  function drawDirty() {
+    if (gridDirty) drawGrid()
+    if (!responseDirty) return false
+    drawResponse()
+    return true
+  }
+
   function animate(timestamp: number) {
     frame = 0
     if (disposed || document.hidden || !width || !height || !root.isConnected) return
     // Read stable AudioParams directly: automation need not emit runtime notifications.
-    const edit = gesture ?? pending
     for (let index = 0; index < runtime.parameters.length; index++) {
       for (const parameter of PARAMETERS) {
-        if (edit?.index === index && parameter in edit.patch) continue
+        if (editing(index, parameter)) continue
         const audioParam = runtime.parameters[index][parameter]
         if (audioParam && state[index][parameter] !== audioParam.value) {
           state[index][parameter] = audioParam.value
@@ -603,11 +616,7 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
         }
       }
     }
-    if (gridDirty) drawGrid()
-    if (responseDirty) {
-      drawResponse()
-      controlsDirty = true
-    }
+    if (drawDirty()) controlsDirty = true
     if (controlsDirty) updateControls()
     if (runtime.audioContext.state === 'running') {
       if (timestamp - lastSpectrumTime >= 1000 / 30) {
@@ -626,8 +635,7 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
     if (!disposed && !frame && !document.hidden && width && height) frame = requestAnimationFrame(animate)
   }
 
-  const unsubscribe = runtime.subscribe(() => {
-    if (disposed) return
+  function syncState() {
     const next = readState()
     for (let index = 0; index < next.length; index++) {
       const previous = state[index]
@@ -647,6 +655,10 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
     responseDirty = true
     controlsDirty = true
     schedule()
+  }
+
+  const unsubscribe = runtime.subscribe(() => {
+    if (!disposed) syncState()
   })
   const observer = new ResizeObserver((entries) => {
     const box = entries[0].contentRect
@@ -666,7 +678,10 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
       spectrumX[bin] = plotLeft() + (Math.log(frequency / MIN_FREQUENCY) / logRange) * plotWidth()
     }
     readColors()
-    positionHandles()
+    if (!width || !height) return
+    // Resizing cleared the canvases; repaint before this frame is presented.
+    drawDirty()
+    if (spectrumVisible) drawSpectrum()
     schedule()
   })
   observer.observe(graph)
