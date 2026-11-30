@@ -31,6 +31,9 @@ frequency and gain. Changes preview live and support undo/redo, including rapid 
 The response graph and output spectrum use the remaining width and resize with the top panel; the sidebar
 scrolls independently when its controls need more height.
 
+If Chrome on macOS misses a mouse release, losing pointer capture saves the last previewed EQ position instead
+of reverting it. Escape, canceled pointer gestures, and loss of focus still restore the original settings.
+
 Compatible saved four-band WEQ8 settings retain their settings and automation. Older configurations with active
 filters that cannot fit the six-filter design report an error instead of silently discarding or changing those filters.
 

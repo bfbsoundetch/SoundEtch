@@ -101,3 +101,56 @@ test('equalizer resizes with the panel and reflects undo while its audio context
     .poll(() => body.evaluate((element) => element.scrollHeight - element.clientHeight))
     .toBeLessThanOrEqual(1)
 })
+
+test('equalizer retains its last preview when Chrome drops pointerup and releases capture', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await importFile(page, toneFile)
+  await page.getByRole('button', { name: 'Effects', exact: true }).first().click()
+  await page.getByRole('button', { name: 'Add New Effect' }).click()
+  await page
+    .locator('.effect-catalog-item')
+    .filter({ has: page.getByText('Equalizer', { exact: true }) })
+    .getByRole('button', { name: 'Add to track' })
+    .click()
+  await page.locator('.effect-chain-open').click()
+
+  const editor = page.locator('.soundetch-eq')
+  const band = editor.getByRole('button', { name: 'Band 2', exact: true })
+  await band.click()
+  const frequency = editor.getByLabel('Frequency (Hz)', { exact: true })
+  const gain = editor.getByLabel('Gain (dB)', { exact: true })
+  const initialFrequency = await frequency.inputValue()
+  const initialGain = await gain.inputValue()
+  const handle = editor.locator('.soundetch-eq-handle').nth(1)
+  const box = (await handle.boundingBox())!
+  const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  await page.mouse.move(start.x, start.y)
+  await page.mouse.down()
+  await page.mouse.move(start.x + 60, start.y - 20, { steps: 4 })
+  await expect.poll(async () => Number(await frequency.inputValue())).toBeGreaterThan(Number(initialFrequency))
+  const previewFrequency = await frequency.inputValue()
+  const previewGain = await gain.inputValue()
+
+  // Drop delivery of pointerup, not the native release: Chromium must still end
+  // the real pointer capture, exactly as in the macOS missing-pointerup case.
+  await page.evaluate(() => {
+    window.addEventListener('pointerup', (event) => event.stopImmediatePropagation(), { capture: true, once: true })
+  })
+  await page.mouse.up()
+  await expect(band).toBeEnabled()
+  await page.mouse.move(start.x + 140, start.y - 40)
+  await expect(frequency).toHaveValue(previewFrequency)
+  await expect(gain).toHaveValue(previewGain)
+
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await page.locator('.effect-chain-open').click()
+  await band.click()
+  await expect(frequency).toHaveValue(previewFrequency)
+  await expect(gain).toHaveValue(previewGain)
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(frequency).toHaveValue(initialFrequency)
+  await expect(gain).toHaveValue(initialGain)
+  await page.keyboard.press('ControlOrMeta+Shift+z')
+  await expect(frequency).toHaveValue(previewFrequency)
+  await expect(gain).toHaveValue(previewGain)
+})

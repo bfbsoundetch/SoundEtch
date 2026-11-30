@@ -310,6 +310,15 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
     apply(patch)
   }
 
+  function finishPointer(event: PointerEvent) {
+    const current = gesture
+    if (current?.kind !== 'pointer' || current.pointerId !== event.pointerId) return
+    // Capture loss has no final coordinates; retain the last move's preview.
+    if (event.type === 'pointerup') movePointer(event)
+    finishGesture()
+    if (current.target?.hasPointerCapture(event.pointerId)) current.target.releasePointerCapture(event.pointerId)
+  }
+
   for (let index = 0; index < 6; index++) {
     const handle = document.createElement('button')
     handle.type = 'button'
@@ -338,24 +347,11 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
       listenerOptions,
     )
     handle.addEventListener('pointermove', movePointer, listenerOptions)
-    handle.addEventListener(
-      'pointerup',
-      (event) => {
-        if (gesture?.kind !== 'pointer' || gesture.pointerId !== event.pointerId) return
-        movePointer(event)
-        finishGesture()
-        if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId)
-      },
-      listenerOptions,
-    )
+    handle.addEventListener('pointerup', finishPointer, listenerOptions)
     handle.addEventListener('pointercancel', cancelGesture, listenerOptions)
-    handle.addEventListener(
-      'lostpointercapture',
-      () => {
-        if (gesture?.kind === 'pointer' && gesture.target === handle) cancelGesture()
-      },
-      listenerOptions,
-    )
+    // Chrome on macOS can drop pointerup after a fast release (crbug.com/489633223).
+    // Explicit cancellation clears the gesture first, so remaining capture loss commits it.
+    handle.addEventListener('lostpointercapture', finishPointer, listenerOptions)
     handle.addEventListener(
       'keydown',
       (event) => {
