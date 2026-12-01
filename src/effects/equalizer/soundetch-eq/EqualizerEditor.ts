@@ -92,15 +92,11 @@ export function createEqualizerEditor(runtime: EqualizerRuntime, context: Effect
     fields.set(parameter, field)
   }
   controls.append(heading, enabledLabel, typeLabel, slopeLabel, ...fields.values())
-  const hint = document.createElement('p')
-  hint.className = 'soundetch-eq-hint'
-  hint.textContent =
-    'Drag a filter to adjust it. Arrow keys: frequency / gain; Shift: fine adjustment. Escape: cancel. Spectrum shows output.'
   const status = document.createElement('p')
   status.className = 'soundetch-eq-status'
   status.setAttribute('role', 'status')
   status.hidden = true
-  sidebar.append(selectors, controls, hint, status)
+  sidebar.append(selectors, controls, status)
   root.append(sidebar, graph)
 
   let state = runtime.getState()

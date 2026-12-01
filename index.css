@@ -3684,6 +3684,7 @@ body.moving-selection * {
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-right: 0.25rem;
+  user-select: none;
 }
 
 .soundetch-eq-sidebar > * {
@@ -3827,7 +3828,6 @@ body.moving-selection * {
   cursor: default;
 }
 
-.soundetch-eq-hint,
 .soundetch-eq-status {
   margin: 0;
   font-size: 0.8rem;
