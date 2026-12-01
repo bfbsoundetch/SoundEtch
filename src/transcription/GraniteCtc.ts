@@ -66,6 +66,10 @@ export interface GraniteTokenSpan {
   readonly endFrame: number
 }
 
+/**
+ * `firstToken` and `lastToken` index the word's first and last tokens that spell letters or digits,
+ * and its frames span those tokens; a word of punctuation alone spans all of its tokens.
+ */
 export interface GraniteDecodedWord extends CtcWordFrameSpan {
   readonly firstToken: number
   readonly lastToken: number
@@ -302,29 +306,31 @@ export class GraniteCtcDecoder {
     /** Whether each word follows the previous one without a space. */
     const joined = new Array<boolean>()
     const wordBytes = new Array<number>()
-    let wordStartFrame = -1
-    let wordEndFrame = -1
     let firstToken = -1
     let lastToken = -1
-    let wordHasText = false
+    // A word's timing follows its tokens that spell letters or digits. Granite writes punctuation
+    // in the pause after a word, so a trailing comma would otherwise stretch the word into the pause.
+    let firstTextToken = -1
+    let lastTextToken = -1
     let joinsPrevious = false
     let previousEndsUnspaced = false
     const flushWord = (nextJoinsPrevious: boolean) => {
-      wordHasText = false
       if (wordBytes.length > 0) {
+        const first = firstTextToken >= 0 ? firstTextToken : firstToken
+        const last = firstTextToken >= 0 ? lastTextToken : lastToken
         words.push({
           text: this.textDecoder.decode(Uint8Array.from(wordBytes)),
-          startFrame: wordStartFrame,
-          endFrame: wordEndFrame,
-          firstToken,
-          lastToken,
+          startFrame: tokenSpans[first].startFrame,
+          endFrame: tokenSpans[last].endFrame,
+          firstToken: first,
+          lastToken: last,
         })
         joined.push(joinsPrevious)
         wordBytes.length = 0
-        wordStartFrame = -1
-        wordEndFrame = -1
         firstToken = -1
         lastToken = -1
+        firstTextToken = -1
+        lastTextToken = -1
       }
       joinsPrevious = nextJoinsPrevious
     }
@@ -338,7 +344,7 @@ export class GraniteCtcDecoder {
       }
       const flags = this.pieceFlags[pieceIndex]
       if (
-        wordHasText &&
+        firstTextToken >= 0 &&
         ((flags & PIECE_STARTS_UNSPACED_WORD) !== 0 || (previousEndsUnspaced && (flags & PIECE_STARTS_WORD) !== 0))
       ) {
         flushWord(true)
@@ -349,15 +355,16 @@ export class GraniteCtcDecoder {
           continue
         }
         if (wordBytes.length === 0) {
-          wordStartFrame = token.startFrame
           firstToken = tokenIndex
         }
         wordBytes.push(byte)
-        wordEndFrame = token.endFrame
         lastToken = tokenIndex
       }
       if ((flags & PIECE_HAS_TEXT) !== 0) {
-        wordHasText = true
+        if (firstTextToken < 0) {
+          firstTextToken = tokenIndex
+        }
+        lastTextToken = tokenIndex
       }
       previousEndsUnspaced = (flags & PIECE_ENDS_UNSPACED) !== 0
     }

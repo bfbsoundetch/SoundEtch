@@ -250,6 +250,22 @@ test('silent gaps stay uncovered and unsupported anchors keep their CTC spans', 
   )
 })
 
+test("a segment's first word starts where the speech run around its start began, at most 200 ms earlier", () => {
+  const speech = new Uint8Array(100)
+  speech.fill(1, 9, 20)
+  const words = [
+    { text: 'my', start: 0.4, end: 0.48 },
+    { text: 'friends', start: 0.52, end: 0.6 },
+  ]
+  const starts = (mask: Uint8Array) =>
+    refineGraniteWords(words, mask, Float32Array.from(mask), 0.032, 0, 3.2).map((word) => word.start)
+  // Speech began at frame 9, three frames before the spike's frame 12; later words stay at their spikes.
+  expect(starts(speech)).toEqual([9 * 0.032, 0.52])
+  // A run that began more than 200 ms earlier is not this word's onset.
+  speech.fill(1, 2, 9)
+  expect(starts(speech)).toEqual([0.4, 0.52])
+})
+
 test('continuous speech extends an end only up to a letter-based length cap', () => {
   const words = [
     { text: 'one', start: 0.4, end: 0.48 },
@@ -364,18 +380,19 @@ test('word timing uses length-corrected posterior medians, earlier prefix onsets
   }
   const extents = (...args: Parameters<typeof timeGraniteWords>) =>
     timeGraniteWords(...args).map(({ start, end }) => [start, end])
-  // Starts move 65 ms minus 11 ms per letter: 21 ms later for four letters.
-  expect(extents([word], [posterior], [], 1)[0][0]).toBeCloseTo(0.261, 9)
-  expect(extents([word], [posterior], [], 1)[0][1]).toBeCloseTo(0.281, 9)
-  expect(extents([word], null, [], 1)[0][0]).toBeCloseTo(0.181, 9)
-  expect(extents([word], null, [], 1)[0][1]).toBeCloseTo(0.24, 9)
+  // Frames are read one 80 ms frame early for the model's emission delay, then starts move 65 ms
+  // minus 11 ms per letter: 21 ms later for four letters.
+  expect(extents([word], [posterior], [], 1)[0][0]).toBeCloseTo(0.181, 9)
+  expect(extents([word], [posterior], [], 1)[0][1]).toBeCloseTo(0.201, 9)
+  expect(extents([word], null, [], 1)[0][0]).toBeCloseTo(0.101, 9)
+  expect(extents([word], null, [], 1)[0][1]).toBeCloseTo(0.16, 9)
   // Short words move later and long ones earlier, by at most one 80 ms frame.
-  expect(extents([{ ...word, text: 'a' }], [posterior], [], 1)[0][0]).toBeCloseTo(0.294, 9)
-  expect(extents([{ ...word, text: 'internationalization' }], [posterior], [], 1)[0][0]).toBeCloseTo(0.16, 9)
+  expect(extents([{ ...word, text: 'a' }], [posterior], [], 1)[0][0]).toBeCloseTo(0.214, 9)
+  expect(extents([{ ...word, text: 'internationalization' }], [posterior], [], 1)[0][0]).toBeCloseTo(0.08, 9)
   // An onset starts the word mid-frame when earlier than the corrected start, and never delays it.
-  expect(extents([word], [posterior], [1], 1)[0][0]).toBeCloseTo(0.12, 9)
-  expect(extents([word], [posterior], [1], 1)[0][1]).toBeCloseTo(0.24, 9)
-  expect(extents([word], [posterior], [5], 1)[0][0]).toBeCloseTo(0.261, 9)
+  expect(extents([word], [posterior], [1], 1)[0][0]).toBeCloseTo(0.04, 9)
+  expect(extents([word], [posterior], [1], 1)[0][1]).toBeCloseTo(0.16, 9)
+  expect(extents([word], [posterior], [5], 1)[0][0]).toBeCloseTo(0.181, 9)
 })
 
 // Non-blank vocabulary log-probabilities, one row per frame; ids absent from a row share the remainder.
@@ -446,7 +463,7 @@ test('a first word Granite emitted on frame 0 starts where its prefix pieces las
   // from frame 5, and "everybody" cannot begin before frame 7, where its pieces overtake "▁welcome".
   const onsets = graniteWordOnsetFrames(words, spans, logProbs, 6, (text) => prefixIds[text])
   expect(onsets).toEqual([5, 7])
-  expect(graniteLeadingWordOnset(words, onsets, 10)).toBe(5.5 * 0.08)
+  expect(graniteLeadingWordOnset(words, onsets, 10)).toBe(4.5 * 0.08)
 
   // Evidence that touches the frame-0 spike is the word itself, spoken from the segment start.
   const spokenAtStart = vocabularyLogProbs([{ 1: 1 }, { 2: 0.9 }, { 2: 0.7 }, {}, { 4: 1 }], 6)

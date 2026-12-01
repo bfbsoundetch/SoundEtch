@@ -64,11 +64,13 @@ test('token spans preserve blank-separated repeats and word token indices', () =
   ])
 })
 
-test('word decoding ignores leading whitespace and attaches punctuation', () => {
+test('word decoding ignores leading whitespace, and attached punctuation keeps the text but not the timing', () => {
   expect(decoder.decodeWords(new Int32Array([1, 2, 3]))).toEqual([
-    { text: 'hello,', startFrame: 0, endFrame: 2 },
+    { text: 'hello,', startFrame: 0, endFrame: 1 },
     { text: 'world', startFrame: 2, endFrame: 3 },
   ])
+  const [hello] = decoder.groupWords(decoder.decodeTokenSpans(new Int32Array([1, 0, 2, 3])))
+  expect(hello).toEqual({ text: 'hello,', startFrame: 0, endFrame: 1, firstToken: 0, lastToken: 0 })
 })
 
 test('byte-fallback pieces spell a UTF-8 character across tokens', () => {

@@ -342,6 +342,19 @@ function ctcStartShiftSeconds(text: string): number {
 }
 
 /**
+ * The multilingual model emits each token one 80 ms frame later than the English-only model these
+ * constants were measured with: on the same Fireside Chat audio, 66% of its word spikes sit exactly
+ * one frame later, and its median posterior start and end are one frame later. Without this
+ * correction, LibriSpeech word starts and ends landed about 70 ms late against forced alignment.
+ */
+const EMISSION_DELAY_FRAMES = 1
+
+/** Segment seconds at the start of 80 ms output frame `frame`, corrected for the emission delay. */
+function frameSeconds(frame: number): number {
+  return (frame - EMISSION_DELAY_FRAMES) * GRANITE_TIMING_FRAME_SECONDS
+}
+
+/**
  * Word extents in segment seconds from CTC posterior medians, or the frame
  * path without posteriors, with starts corrected for word length. A word with
  * prefix evidence from `graniteWordOnsetFrames` starts at the middle of that
@@ -357,12 +370,10 @@ export function timeGraniteWords(
     const posteriorStart = posteriors?.[word.firstToken]?.start.median
     const posteriorEnd = posteriors?.[word.lastToken]?.end.median
     const onsetFrame = onsetFrames[index]
-    const spikeStart =
-      (posteriorStart ?? word.startFrame) * GRANITE_TIMING_FRAME_SECONDS + ctcStartShiftSeconds(word.text)
-    const onsetStart = onsetFrame === undefined ? Infinity : (onsetFrame + 0.5) * GRANITE_TIMING_FRAME_SECONDS
-    const endFrames = posteriorEnd ?? word.endFrame
+    const spikeStart = frameSeconds(posteriorStart ?? word.startFrame) + ctcStartShiftSeconds(word.text)
+    const onsetStart = onsetFrame === undefined ? Infinity : frameSeconds(onsetFrame + 0.5)
     const start = Math.max(0, Math.min(durationSeconds, spikeStart, onsetStart))
-    const end = Math.max(start + 0.02, Math.min(durationSeconds, endFrames * GRANITE_TIMING_FRAME_SECONDS))
+    const end = Math.max(start + 0.02, Math.min(durationSeconds, frameSeconds(posteriorEnd ?? word.endFrame)))
     return { text: word.text, start, end }
   })
 }
@@ -381,7 +392,7 @@ export function graniteLeadingWordOnset(
   if (words.length === 0 || onsetFrame === undefined || onsetFrame <= words[0].startFrame) {
     return undefined
   }
-  return Math.min(durationSeconds, (onsetFrame + 0.5) * GRANITE_TIMING_FRAME_SECONDS)
+  return Math.max(0, Math.min(durationSeconds, frameSeconds(onsetFrame + 0.5)))
 }
 
 /** Speech runs shorter than this are treated as clicks, not a word. */
@@ -431,6 +442,12 @@ const MIN_WORD_SECONDS = 0.02
  * noise the VAD accepted as speech before the word.
  */
 const LEADING_ONSET_TOLERANCE_SECONDS = 0.2
+/**
+ * A segment's first word follows silence, so when its start lands inside speech, it moves back to
+ * where that speech run begins, at most this far. The multilingual model's spike for a word after
+ * silence lags its onset: on LibriSpeech this cut first-word starts more than 100 ms off from 18% to 5%.
+ */
+const LEADING_ONSET_BACKTRACK_SECONDS = 0.2
 
 /**
  * Granite emits a segment's first word on the segment's first frame. When
@@ -568,6 +585,9 @@ function speechOnsetStart(
  * where Granite's prefix evidence hears a first word it emitted on frame 0.
  * Energy still places that word's onset unless it lands more than 200 ms away;
  * the word then starts at the evidence, or where speech resumes after it.
+ *
+ * A first word whose start lands inside speech starts where that speech run
+ * begins, when the run begins within 200 ms before it.
  */
 export function refineGraniteWords(
   words: readonly TimedGraniteWord[],
@@ -647,6 +667,18 @@ export function refineGraniteWords(
         frameSeconds,
         true,
       )
+    }
+    if (index === 0 && relocated === undefined) {
+      const active = activityAround(anchor.start)
+      const startFrame = Math.floor(start / frameSeconds)
+      const limit = Math.max(segmentFirstFrame, Math.floor((start - LEADING_ONSET_BACKTRACK_SECONDS) / frameSeconds))
+      let frame = startFrame
+      while (frame > limit && active(frame) && active(frame - 1)) {
+        --frame
+      }
+      if (frame < startFrame && !active(frame - 1)) {
+        start = frame * frameSeconds
+      }
     }
     starts[index] =
       index > 0 ? Math.max(start, starts[index - 1] + MIN_WORD_SECONDS) : Math.max(start, segmentStartSeconds)
