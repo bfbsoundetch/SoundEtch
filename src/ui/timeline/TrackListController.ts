@@ -418,7 +418,7 @@ export class TrackListController {
 
         const trackInfoDiv = document.createElement('div')
         trackInfoDiv.dataset.trackId = `${track.id}`
-        trackInfoDiv.style.height = `${7 * track.getChannelCount() + 1.5}rem`
+        trackInfoDiv.style.height = `${7.5 * track.getChannelCount() + 1.5}rem`
 
         const waveformDiv = document.createElement('div')
         waveformDiv.addEventListener('contextmenu', (mouseEvent) => {
@@ -426,7 +426,7 @@ export class TrackListController {
           mouseEvent.stopPropagation()
           this.timelineUnselectionContextMenu.draw(mouseEvent.clientX, mouseEvent.clientY)
         })
-        waveformDiv.style.height = `${7 * track.getChannelCount() + 1.5}rem`
+        waveformDiv.style.height = `${7.5 * track.getChannelCount() + 1.5}rem`
         waveformDiv.id = `waveform-track-${track.id}`
         this.tracklistInfoElement.appendChild(trackInfoDiv)
         this.tracklistElement.appendChild(waveformDiv)
@@ -578,7 +578,7 @@ export class TrackListController {
   }
 
   showNewTrackDropRegion(channelCount: number) {
-    this.newTrackDropRegion.style.height = `${7 * channelCount + 1.5}rem`
+    this.newTrackDropRegion.style.height = `${7.5 * channelCount + 1.5}rem`
     this.newTrackDropRegion.hidden = false
   }
 

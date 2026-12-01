@@ -98,8 +98,8 @@ class AudioInputController {
     this.inputInfoDiv.classList = 'tracklist-item input-info'
     this.inputInfoDiv.id = id
 
-    this.inputDiv.style.height = `${7 * audioInput.channelCount + 1.5}rem`
-    this.inputInfoDiv.style.height = `${7 * audioInput.channelCount + 1.5}rem`
+    this.inputDiv.style.height = `${7.5 * audioInput.channelCount + 1.5}rem`
+    this.inputInfoDiv.style.height = `${7.5 * audioInput.channelCount + 1.5}rem`
 
     const inputName = document.createElement('div')
     inputName.className = 'input-name'
