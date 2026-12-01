@@ -3945,6 +3945,12 @@ body.moving-selection * {
   margin-bottom: 0.75rem;
 }
 
+.export-advanced-options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
 #publish-tag-rows {
   display: flex;
   flex-direction: column;

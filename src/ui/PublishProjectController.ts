@@ -28,7 +28,6 @@ export class PublishProjectController {
   private readonly formatContainerMap = new Map<Format, HTMLDivElement>()
   private readonly mp3ModeContainerMap = new Map<Mp3Mode, HTMLDivElement>()
   private readonly formatSelect: HTMLSelectElement
-  private readonly advancedSection: HTMLElement
   private readonly channelCountContainer: HTMLElement
   private readonly channelCountInputs: HTMLInputElement[]
   private readonly mp3ModeInputs: HTMLInputElement[]
@@ -40,7 +39,6 @@ export class PublishProjectController {
 
   constructor() {
     this.formatSelect = document.getElementById('format') as HTMLSelectElement
-    this.advancedSection = document.querySelector('#publish-project-modal .export-advanced-section') as HTMLElement
     this.channelCountContainer = document.getElementById('channel-count-container') as HTMLElement
     this.channelCountInputs = Array.from(document.querySelectorAll('input[name="channel-count"]')) as HTMLInputElement[]
     this.mp3ModeInputs = Array.from(document.querySelectorAll('input[name="mp3-mode"]')) as HTMLInputElement[]
@@ -87,7 +85,6 @@ export class PublishProjectController {
       element.hidden = format !== newFormat
     })
     this.channelCountContainer.hidden = newFormat === Format.VIDEO
-    this.advancedSection.hidden = newFormat === Format.VIDEO
   }
 
   handleMp3ModeSwitch(newMode: Mp3Mode) {
