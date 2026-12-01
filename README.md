@@ -1,8 +1,8 @@
 # SoundEtch
 
-SoundEtch is an audio and podcast recorder/editor that runs completely inside your browser.
+SoundEtch is a podcast studio for your browser.
 
-Record, upload, edit, and transcribe with no setup and no subscription.
+Record, edit, transcribe, and clean up your media, with no setup or subscription.
 
 Your media stays yours.
 
