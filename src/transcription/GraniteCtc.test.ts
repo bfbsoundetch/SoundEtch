@@ -16,14 +16,14 @@ const config: GraniteFrontendConfig = {
   deltas: true,
   delta_win_length: 3,
   logmel_floor_db: 8,
-  num_special_tokens: 1,
+  num_special_tokens: 255,
   input_dim: 320,
   blank_id: 0,
   pad_multiple: 512,
   subsample_factor: 4,
 }
 
-const decoder = new GraniteCtcDecoder(['Ġhello', ',', 'Ġworld', 'Ã', '©'], 0, 1)
+const decoder = new GraniteCtcDecoder(['▁hello', ',', '▁world', '<0xC3>', '<0xA9>'], 0, 1)
 
 test('CTC collapse extends raw repeats and preserves identical tokens separated by blank', () => {
   expect(decoder.decodeWords(new Int32Array([1, 1, 0, 1]))).toEqual([
@@ -33,9 +33,17 @@ test('CTC collapse extends raw repeats and preserves identical tokens separated 
 })
 
 test('word prefix ids cover word-initial pieces spelling a prefix, including the whole word', () => {
-  const prefixDecoder = new GraniteCtcDecoder(['Ġleg', 'Ġlegisl', 'leg', 'Ġlegislation', 'Ġlegal', 'Ġ'], 0, 1)
+  const prefixDecoder = new GraniteCtcDecoder(['▁leg', '▁legisl', 'leg', '▁legislation', '▁legal', '▁'], 0, 1)
   expect(prefixDecoder.wordPrefixTokenIds('legislation')).toEqual([1, 2, 4])
   expect(prefixDecoder.wordPrefixTokenIds('le')).toEqual([])
+})
+
+test('task tokens between the blank and the first text token never become text', () => {
+  const taskDecoder = new GraniteCtcDecoder(['▁hi'], 0, 3)
+  expect(taskDecoder.decodeWords(new Int32Array([3, 2, 3, 1, 0]))).toEqual([
+    { text: 'hi', startFrame: 0, endFrame: 1 },
+    { text: 'hi', startFrame: 2, endFrame: 3 },
+  ])
 })
 
 test('token spans preserve blank-separated repeats and word token indices', () => {
@@ -56,15 +64,30 @@ test('token spans preserve blank-separated repeats and word token indices', () =
   ])
 })
 
-test('ByteLevel word decoding ignores leading whitespace and attaches punctuation', () => {
+test('word decoding ignores leading whitespace and attaches punctuation', () => {
   expect(decoder.decodeWords(new Int32Array([1, 2, 3]))).toEqual([
     { text: 'hello,', startFrame: 0, endFrame: 2 },
     { text: 'world', startFrame: 2, endFrame: 3 },
   ])
 })
 
-test('ByteLevel decoding preserves UTF-8 split across vocabulary pieces', () => {
+test('byte-fallback pieces spell a UTF-8 character across tokens', () => {
   expect(decoder.decodeWords(new Int32Array([4, 5]))).toEqual([{ text: 'é', startFrame: 0, endFrame: 2 }])
+})
+
+test('Japanese pieces become dictionary words, with punctuation on the word before', () => {
+  const japanese = new GraniteCtcDecoder(['▁今', '日は', 'と', 'ても', '、', '東京', 'iPhone', '▁OK'], 0, 1)
+  expect(japanese.decodeWords(new Int32Array([1, 2, 3, 4, 5, 6, 7, 8])).map((word) => word.text)).toEqual([
+    '今日は',
+    'とても、',
+    '東京',
+    'iPhone',
+    'OK',
+  ])
+  expect(japanese.groupWords(japanese.decodeTokenSpans(new Int32Array([1, 2, 0, 3])))).toEqual([
+    { text: '今日は', startFrame: 0, endFrame: 2, firstToken: 0, lastToken: 1 },
+    { text: 'と', startFrame: 3, endFrame: 4, firstToken: 2, lastToken: 2 },
+  ])
 })
 
 test('front end creates official dimensions and 512-frame padding', () => {

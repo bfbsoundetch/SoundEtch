@@ -115,6 +115,24 @@ test('the first source word supplies paragraph membership instead of an earlier 
   ])
 })
 
+test('recognizer-punctuated words keep their flag and Japanese words join without spaces', () => {
+  const clip = new Clip('source', 1, 120)
+  clip.transcription = [
+    { text: '今日は', startSample: 0, endSample: 20, speechStartSample: 0, punctuated: true },
+    { text: 'とても、', startSample: 20, endSample: 40, speechStartSample: 0, punctuated: true },
+    { text: 'iPhone', startSample: 40, endSample: 60, speechStartSample: 0, punctuated: true },
+    { text: '', startSample: 60, endSample: 80, kind: 'silence' },
+  ]
+  const track = new Track('track', 1)
+  track.clipViews.push(new ClipView(clip, 0, 1000, 120))
+  const entries = getTrackTranscriptEntries(track)
+  expect(getTranscriptTextEdits(entries.slice(0, 3))).toEqual([
+    { clip, startSample: 0, endSample: 60, text: '今日はとても、iPhone', speechStartSample: 0, punctuated: true },
+  ])
+  // Text typed into a gap displays as typed, like the clip's recognized words.
+  expect(getTranscriptTextEdits([entries[3]])[0].punctuated).toBe(true)
+})
+
 test('an empty selection has no editing targets', () => {
   expect(getTranscriptTextEdits([])).toEqual([])
 })

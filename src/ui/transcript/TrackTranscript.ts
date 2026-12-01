@@ -14,6 +14,8 @@ export interface TrackTranscriptEntry {
   /** The VAD-region onset in clip source samples. */
   readonly speechStartSample?: number
   readonly kind?: TranscriptGapKind
+  /** The recognizer's own casing and punctuation; see `TranscribedRange.punctuated`. */
+  readonly punctuated?: true
   /**
    * Set on transcript of audio a ripple edit took out after `clipView`. It plays nowhere, so
    * `startSample` and `endSample` are both the seam it was taken out at.
@@ -69,6 +71,7 @@ export function getTrackTranscriptEntries(
             ? undefined
             : range.speechStartSample - clipView.startPosition + clipView.offset,
         kind: range.kind,
+        punctuated: range.punctuated,
       })
     })
   })
@@ -96,6 +99,7 @@ export function getTrackTranscriptEntries(
           endSample: audio.seamSample,
           speechStartSample: range.speechStartSample,
           kind: range.kind,
+          punctuated: range.punctuated,
           removed: {
             audio,
             sourceStartSample: Math.max(audio.sourceStartSample, range.startSample),

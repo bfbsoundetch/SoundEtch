@@ -1,13 +1,14 @@
 import type { OutputCaptionCue, OutputCaptionSettings, OutputCaptionWord } from '../project/OutputCaptions'
 import type { Project } from '../project/Project'
 import type { Track } from '../project/Track'
+import { transcriptWordSeparator } from '../project/Transcription'
 import { formatTranscriptParagraph } from '../ui/transcript/TranscriptFormatting'
 import { getTrackTranscriptEntries, splitTranscriptParagraphs } from '../ui/transcript/TrackTranscript'
 
 const MAX_WORDS = 7
 const MAX_CHARACTERS = 42
 const MAX_PAUSE_SECONDS = 0.6
-const ENDS_FRAGMENT = /[.,!?;:]["'’”)\]]*$/u
+const ENDS_FRAGMENT = /[.,!?;:、。！？]["'’”)\]」』）]*$/u
 
 /** Copies played transcript text and timing; later edits cannot change this snapshot. */
 export function buildOutputCaptionCues(track: Pick<Track, 'clipViews'>, sampleRate: number): OutputCaptionCue[] {
@@ -29,14 +30,16 @@ export function buildOutputCaptionCues(track: Pick<Track, 'clipViews'>, sampleRa
       endSample = -Infinity
     }
     for (const word of words) {
+      const separator =
+        fragment.length > 0 ? transcriptWordSeparator(fragment[fragment.length - 1].text, word.text) : ''
       if (
         fragment.length > 0 &&
         (fragment.length >= MAX_WORDS ||
-          characters + 1 + word.text.length > MAX_CHARACTERS ||
+          characters + separator.length + word.text.length > MAX_CHARACTERS ||
           word.startSample - endSample > sampleRate * MAX_PAUSE_SECONDS)
       )
         flush()
-      characters += (fragment.length > 0 ? 1 : 0) + word.text.length
+      characters += (fragment.length > 0 ? separator.length : 0) + word.text.length
       fragment.push(word)
       endSample = Math.max(endSample, word.endSample)
       if (ENDS_FRAGMENT.test(word.text)) flush()

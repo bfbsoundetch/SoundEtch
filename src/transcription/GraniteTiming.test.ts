@@ -392,7 +392,7 @@ function vocabularyLogProbs(rows: readonly Record<number, number>[], vocabularyS
 }
 
 test('a long word starts where its prefix pieces overtake the previous word, not at its late spike', () => {
-  // Ids: 1 "Ġthe", 2 "Ġleg", 3 "Ġlegisl", 4 "Ġlegislation".
+  // Ids: 1 "▁the", 2 "▁leg", 3 "▁legisl", 4 "▁legislation".
   const prefixIds: Record<string, number[]> = { the: [1], legislation: [2, 3, 4] }
   const words = [
     { text: 'the', startFrame: 1, endFrame: 2, firstToken: 0, lastToken: 0 },
@@ -428,7 +428,7 @@ test('a long word starts where its prefix pieces overtake the previous word, not
 
 test('a first word Granite emitted on frame 0 starts where its prefix pieces last show it', () => {
   // An intro song precedes "welcome everybody". Ids: 1 "welcome" (segment-initial piece),
-  // 2 "Ġwelcome", 3 "Ġevery", 4 "Ġeverybody".
+  // 2 "▁welcome", 3 "▁every", 4 "▁everybody".
   const prefixIds: Record<string, number[]> = { welcome: [2], everybody: [3, 4] }
   const spans = [
     { id: 1, startFrame: 0, endFrame: 1 },
@@ -442,8 +442,8 @@ test('a first word Granite emitted on frame 0 starts where its prefix pieces las
     [{ 1: 1 }, {}, { 2: 0.5 }, { 3: 0.6 }, {}, { 2: 0.9 }, { 2: 0.8 }, { 2: 0.3, 4: 0.2 }, { 4: 0.5 }, { 4: 1 }],
     6,
   )
-  // The song's "Ġwelcome" at frame 2 and "Ġevery" at frame 3 are neither word: "welcome" is heard
-  // from frame 5, and "everybody" cannot begin before frame 7, where its pieces overtake "Ġwelcome".
+  // The song's "▁welcome" at frame 2 and "▁every" at frame 3 are neither word: "welcome" is heard
+  // from frame 5, and "everybody" cannot begin before frame 7, where its pieces overtake "▁welcome".
   const onsets = graniteWordOnsetFrames(words, spans, logProbs, 6, (text) => prefixIds[text])
   expect(onsets).toEqual([5, 7])
   expect(graniteLeadingWordOnset(words, onsets, 10)).toBe(5.5 * 0.08)
@@ -459,7 +459,7 @@ test('a first word Granite emitted on frame 0 starts where its prefix pieces las
 })
 
 test('prefix onsets skip short words and pieces that spell a prefix of the previous word too', () => {
-  // Ids: 1 "Ġi", 2 "Ġis", 3 "Ġissued", 4 "Ġto".
+  // Ids: 1 "▁i", 2 "▁is", 3 "▁issued", 4 "▁to".
   const prefixIds: Record<string, number[]> = { i: [1], issued: [1, 2, 3], to: [4] }
   const spans = [
     { id: 1, startFrame: 0, endFrame: 1 },
@@ -489,8 +489,8 @@ test('prefix onsets skip short words and pieces that spell a prefix of the previ
     ],
     6,
   )
-  // "Ġi" at frames 1–2 is no evidence for "issued"; "Ġis" at 20% in frame 3 is. "to" is too short
-  // despite leading "Ġto" frames.
+  // "▁i" at frames 1–2 is no evidence for "issued"; "▁is" at 20% in frame 3 is. "to" is too short
+  // despite leading "▁to" frames.
   expect(graniteWordOnsetFrames(words, spans, logProbs, 6, (text) => prefixIds[text])).toEqual([
     undefined,
     3,
@@ -502,7 +502,7 @@ test('timed words preserve offsets, project rates, clamping, and stable sorting'
   const selectedRange = { startSample: 1_000, endSample: 30_000 }
   expect(
     timedWordsToTranscribedRanges([{ text: 'offset', start: 0, end: 0.08 }], 8_000, 44_100, selectedRange, []),
-  ).toEqual([{ text: 'offset', startSample: 23_050, endSample: 26_578 }])
+  ).toEqual([{ text: 'offset', startSample: 23_050, endSample: 26_578, punctuated: true }])
 
   expect(
     timedWordsToTranscribedRanges(
@@ -517,8 +517,8 @@ test('timed words preserve offsets, project rates, clamping, and stable sorting'
       [],
     ),
   ).toEqual([
-    { text: 'short', startSample: 1_000, endSample: 4_840 },
-    { text: 'long', startSample: 1_000, endSample: 5_000 },
+    { text: 'short', startSample: 1_000, endSample: 4_840, punctuated: true },
+    { text: 'long', startSample: 1_000, endSample: 5_000, punctuated: true },
   ])
 })
 
@@ -540,10 +540,10 @@ test('paragraph membership uses source-rate VAD onsets and assigns padding to th
       ],
     ),
   ).toEqual([
-    { text: 'leading', startSample: 48_000, endSample: 51_840, speechStartSample: 52_800 },
-    { text: 'first trailing', startSample: 96_000, endSample: 98_400, speechStartSample: 52_800 },
-    { text: 'second padding', startSample: 129_600, endSample: 132_000, speechStartSample: 134_400 },
-    { text: 'second speech', startSample: 139_200, endSample: 144_000, speechStartSample: 134_400 },
+    { text: 'leading', startSample: 48_000, endSample: 51_840, speechStartSample: 52_800, punctuated: true },
+    { text: 'first trailing', startSample: 96_000, endSample: 98_400, speechStartSample: 52_800, punctuated: true },
+    { text: 'second padding', startSample: 129_600, endSample: 132_000, speechStartSample: 134_400, punctuated: true },
+    { text: 'second speech', startSample: 139_200, endSample: 144_000, speechStartSample: 134_400, punctuated: true },
   ])
 })
 
@@ -555,7 +555,7 @@ test('processing another 20-second chunk does not start a new speech paragraph',
     ...timedWordsToTranscribedRanges(words, 0, 48_000, interval, speechRegions),
     ...timedWordsToTranscribedRanges(words, 320_000, 48_000, interval, speechRegions),
   ]).toEqual([
-    { text: 'continuous', startSample: 9_600, endSample: 19_200, speechStartSample: 0 },
-    { text: 'continuous', startSample: 969_600, endSample: 979_200, speechStartSample: 0 },
+    { text: 'continuous', startSample: 9_600, endSample: 19_200, speechStartSample: 0, punctuated: true },
+    { text: 'continuous', startSample: 969_600, endSample: 979_200, speechStartSample: 0, punctuated: true },
   ])
 })

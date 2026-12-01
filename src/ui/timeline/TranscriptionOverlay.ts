@@ -24,6 +24,7 @@ export interface ProjectedTranscribedRange {
   readonly endSample: number
   readonly speechStartSample?: number
   readonly kind?: TranscriptGapKind
+  readonly punctuated?: true
   readonly drawStartBoundary: boolean
   readonly drawEndBoundary: boolean
 }
@@ -75,6 +76,7 @@ export function projectVisibleTranscribedRanges(
       drawStartBoundary: range.startSample >= visibleSourceStart,
       drawEndBoundary: range.endSample <= visibleSourceEnd,
       kind: range.kind,
+      punctuated: range.punctuated,
     })
   }
   return projected

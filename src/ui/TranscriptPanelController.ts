@@ -4,7 +4,7 @@ import type { SelectedRegion } from '../playback/Player'
 import type { ClipView } from '../project/ClipView'
 import { restoreRemovedAudio, rippleCrossfadeSamples, type RemovedAudio } from '../project/TimelineEdit'
 import type { Track } from '../project/Track'
-import type { TranscribedRange } from '../project/Transcription'
+import { transcriptWordSeparator, type TranscribedRange } from '../project/Transcription'
 import {
   replaceTranscriptionRanges,
   transcriptionRangesEqual,
@@ -153,30 +153,40 @@ export class TranscriptPanelController {
         sampleRate,
       )
       let wordIndex = 0
+      let previousText = ''
+      let previousGap = false
       // Each run of removed atoms, with the spaces between them, is one <del>.
       let removedRun: HTMLModElement | null = null
       entries.forEach((entry, i) => {
         if (!entry.removed) removedRun = null
-        if (i > 0) (removedRun ?? paragraph).append(' ')
-        if (entry.removed && !removedRun) removedRun = paragraph.appendChild(document.createElement('del'))
-        const element = document.createElement('span')
-        ;(removedRun ?? paragraph).append(element)
+        let text: string
+        let punctuation = ''
         if (entry.kind === undefined) {
-          element.className = 'transcript-word'
           if (entry.removed) {
-            element.textContent = entry.text
+            text = entry.text
           } else {
             const word = words[wordIndex++]
-            element.textContent = word.text
-            if (word.punctuation) paragraph.append(word.punctuation)
+            text = word.text
+            punctuation = word.punctuation
           }
         } else {
-          element.className = `transcript-gap transcript-${entry.kind}`
           const duration = entry.removed
             ? entry.removed.sourceEndSample - entry.removed.sourceStartSample
             : entry.endSample - entry.startSample
-          element.textContent = formatTranscriptGap(entry.kind, duration, sampleRate)
+          text = formatTranscriptGap(entry.kind, duration, sampleRate)
         }
+        // Gap labels stand apart even inside Japanese text, which otherwise has no spaces.
+        const gap = entry.kind !== undefined
+        const separator = i === 0 ? '' : gap || previousGap ? ' ' : transcriptWordSeparator(previousText, text)
+        if (separator) (removedRun ?? paragraph).append(separator)
+        if (entry.removed && !removedRun) removedRun = paragraph.appendChild(document.createElement('del'))
+        const element = document.createElement('span')
+        ;(removedRun ?? paragraph).append(element)
+        element.className = gap ? `transcript-gap transcript-${entry.kind}` : 'transcript-word'
+        element.textContent = text
+        if (punctuation) paragraph.append(punctuation)
+        previousText = text + punctuation
+        previousGap = gap
         bindings.push({ entry, element })
       })
       return paragraph
@@ -707,6 +717,7 @@ export class TranscriptPanelController {
                     startSample: edit.startSample,
                     endSample: edit.endSample,
                     ...(edit.speechStartSample === undefined ? {} : { speechStartSample: edit.speechStartSample }),
+                    ...(edit.punctuated ? { punctuated: edit.punctuated } : {}),
                   },
                 ]
               : [],

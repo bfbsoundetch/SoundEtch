@@ -10,6 +10,39 @@ export interface TranscribedRange {
   readonly speechStartSample?: number
   /** Absent on recognized words. */
   readonly kind?: TranscriptGapKind
+  /**
+   * Set on words whose text carries the recognizer's own casing and punctuation, which display as
+   * they are. Transcripts from the earlier English-only model are lowercase and unpunctuated, so the
+   * panel formats those words for reading.
+   */
+  readonly punctuated?: true
+}
+
+const STARTS_UNSPACED = /^[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}]/u
+const ENDS_UNSPACED = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}]$/u
+
+/** Whether `text` starts with a character of a script written without spaces: Japanese or Chinese. */
+export function startsUnspacedScript(text: string): boolean {
+  return STARTS_UNSPACED.test(text)
+}
+
+/** Whether `text` ends with a character of a script written without spaces: Japanese or Chinese. */
+export function endsUnspacedScript(text: string): boolean {
+  return ENDS_UNSPACED.test(text)
+}
+
+/** The text between two consecutive transcript words: none where Japanese or Chinese meets either side. */
+export function transcriptWordSeparator(before: string, after: string): '' | ' ' {
+  return endsUnspacedScript(before) || startsUnspacedScript(after) ? '' : ' '
+}
+
+/** `texts` joined for reading, with `transcriptWordSeparator` between consecutive words. */
+export function joinTranscriptWords(texts: readonly string[]): string {
+  let joined = ''
+  for (const text of texts) {
+    joined += joined.length > 0 ? transcriptWordSeparator(joined, text) + text : text
+  }
+  return joined
 }
 
 export interface TranscriptBoundaryLimits {

@@ -9,6 +9,7 @@ import { SoxrDatatype, SoxrQuality } from 'wasm-audio-resampler/app/utils.js'
 import { FileSystemUtils } from '../filesystem/FileSystemUtils'
 import { NetworkUtils } from '../NetworkUtils'
 import {
+  deleteStaleTranscriptionCaches,
   GRANITE_MODEL_CACHE_NAME as MODEL_CACHE_NAME,
   GRANITE_MODEL_DATA_FILE as MODEL_DATA_FILE,
   GRANITE_MODEL_REPO_ID as MODEL_REPO_ID,
@@ -487,6 +488,12 @@ async function createRuntime(command: TranscribeCommand): Promise<GraniteRuntime
       })
     }),
   )
+  // Files of earlier pinned revisions are never read again.
+  if (typeof caches !== 'undefined') {
+    void deleteStaleTranscriptionCaches(caches).catch((error: unknown) =>
+      console.warn('[Granite] Could not delete cached files of earlier model revisions.', error),
+    )
+  }
 
   ort.env.wasm.wasmPaths = {
     mjs: ortWasmModuleUrl,

@@ -1,4 +1,5 @@
 import type { Clip } from '../../project/Clip'
+import { joinTranscriptWords } from '../../project/Transcription'
 import type { TrackTranscriptEntry } from './TrackTranscript'
 
 export interface TranscriptTextEdit {
@@ -7,6 +8,11 @@ export interface TranscriptTextEdit {
   readonly endSample: number
   readonly text: string
   readonly speechStartSample?: number
+  /**
+   * The replacement keeps the recognizer's own casing and punctuation: set when the edited words
+   * have it, or, for a selection without words, when the clip's transcript does.
+   */
+  readonly punctuated?: true
 }
 
 export function getTranscriptTextEdits(entries: readonly TrackTranscriptEntry[]): TranscriptTextEdit[] {
@@ -62,15 +68,14 @@ export function getTranscriptTextEdits(entries: readonly TrackTranscriptEntry[])
         (range) => range.startSample < endSample && range.endSample > startSample,
       )
       const words = ranges.filter((range) => range.kind === undefined)
+      const punctuated = (words.length > 0 ? words : clip.transcription).some((range) => range.punctuated)
       return {
         clip,
         startSample,
         endSample,
-        text: words
-          .map((word) => word.text.trim())
-          .filter((text) => text.length > 0)
-          .join(' '),
+        text: joinTranscriptWords(words.map((word) => word.text.trim()).filter((text) => text.length > 0)),
         speechStartSample: (words[0] ?? ranges[0])?.speechStartSample,
+        ...(punctuated ? { punctuated: true as const } : {}),
       }
     })
 }

@@ -1,9 +1,9 @@
 export const DEEP_FILTER_CACHE_NAME = 'soundetch-cache'
 
 export const GRANITE_MODEL_REPO_ID = 'soundetch/soundetch-granite-speech-5.0-470m-turboctc-onnx'
-export const GRANITE_MODEL_REVISION = 'ececda74536f9576a87a5d3e4371f4bb4fe83c98'
+export const GRANITE_MODEL_REVISION = '174b2bbd0a7c8f302c01695a23bac0091ee8521d'
 export const GRANITE_MODEL_CACHE_NAME = `soundetch-granite-ctc-${GRANITE_MODEL_REVISION}`
-export const GRANITE_TIMING_GRAPH_FILE = 'granite_timing_v2_q4f16.onnx'
+export const GRANITE_TIMING_GRAPH_FILE = 'granite_timing_v3_q4f16.onnx'
 export const GRANITE_MODEL_DATA_FILE = 'ctc_conformer_q4f16.onnx.data'
 
 export const SILERO_VAD_REVISION = 'e71cae966052b992a7eca6b17738916ce0eca4ec'
@@ -11,12 +11,12 @@ export const SILERO_VAD_CACHE_NAME = `soundetch-silero-vad-${SILERO_VAD_REVISION
 export const SILERO_VAD_FILE = 'silero-vad.onnx'
 
 export const TRANSCRIPTION_ASSET_BYTES = {
-  [GRANITE_TIMING_GRAPH_FILE]: 575_061,
+  [GRANITE_TIMING_GRAPH_FILE]: 516_800,
   [GRANITE_MODEL_DATA_FILE]: 311_533_568,
-  'frontend_config.json': 303,
+  'frontend_config.json': 305,
   'mel_filters.bin': 82_240,
   'stft_window.bin': 2_048,
-  'vocab.json': 177_439,
+  'vocab.json': 160_953,
   [SILERO_VAD_FILE]: 639_335,
 } as const satisfies Record<string, number>
 
@@ -105,6 +105,16 @@ export async function unloadModelCache(modelId: ModelCacheId, cacheStorage = get
       )
     }),
   )
+}
+
+/** Deletes cached Granite and Silero VAD files of revisions other than the pinned ones. */
+export async function deleteStaleTranscriptionCaches(cacheStorage = getBrowserCacheStorage()): Promise<void> {
+  const pinned = new Set([GRANITE_MODEL_CACHE_NAME, SILERO_VAD_CACHE_NAME])
+  const { granite, vad } = MODEL_CACHE_DEFINITIONS
+  const stale = (await cacheStorage.keys()).filter(
+    (cacheName) => !pinned.has(cacheName) && (granite.cacheNameMatches(cacheName) || vad.cacheNameMatches(cacheName)),
+  )
+  await Promise.all(stale.map((cacheName) => cacheStorage.delete(cacheName)))
 }
 
 function getBrowserCacheStorage(): CacheStorage {

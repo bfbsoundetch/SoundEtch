@@ -1,4 +1,5 @@
 import FFT from 'fft.js'
+import { endsUnspacedScript, startsUnspacedScript } from '../project/Transcription'
 
 export const GRANITE_SAMPLE_RATE = 16_000
 
@@ -11,6 +12,18 @@ export const SILERO_VAD_SAMPLE_RATE = 16_000
 export const SILERO_VAD_FRAME_SAMPLES = 512
 const MAX_INFERENCE_SEGMENT_SAMPLES = 320_000
 const SEGMENT_CUT_SEARCH_SAMPLES = 80_000
+const WORD_START = '\u2581'
+const BYTE_FALLBACK_PIECE = /^<0x([0-9A-F]{2})>$/
+const WORD_CHARACTER = /[\p{L}\p{N}]/u
+const WORD_OPENING = /^[\p{L}\p{N}\p{Ps}\p{Pi}]/u
+/** The piece spells a letter or digit, or bytes of one. */
+const PIECE_HAS_TEXT = 1
+/** The piece's text, after its word-start marker, opens a word: a letter, digit, or opening bracket or quote. */
+const PIECE_STARTS_WORD = 2
+/** The piece opens a word in a script written without spaces. */
+const PIECE_STARTS_UNSPACED_WORD = 4
+/** The piece ends in a script written without spaces, so a word piece after it starts a new word. */
+const PIECE_ENDS_UNSPACED = 8
 
 type NumericArray = ArrayLike<number | bigint>
 
@@ -214,8 +227,17 @@ export class GraniteCtcFrontend {
   }
 }
 
+/**
+ * Decodes Granite's SentencePiece vocabulary: `▁` marks a word start, and the byte-fallback pieces
+ * `<0x00>`..`<0xFF>` spell characters outside the vocabulary one UTF-8 byte at a time.
+ *
+ * Japanese and Chinese are written without spaces, so their text has no `▁` between words. Each of
+ * their word-initial pieces starts its own word, so a sentence becomes timed atoms rather than one
+ * long word; punctuation stays with the word before it.
+ */
 export class GraniteCtcDecoder {
   private readonly encodedPieces: Uint8Array[]
+  private readonly pieceFlags: Uint8Array
   private readonly textDecoder = new TextDecoder('utf-8')
   private readonly wordInitialIds = new Map<string, number>()
 
@@ -224,17 +246,16 @@ export class GraniteCtcDecoder {
     private readonly blankId: number,
     private readonly numSpecialTokens: number,
   ) {
-    const codepointToByte = createByteLevelReverseMap()
-    this.encodedPieces = vocabulary.map((piece) => {
-      const bytes = new Uint8Array(piece.length)
-      let byteCount = 0
-      for (const character of piece) {
-        const byte = codepointToByte.get(character.codePointAt(0)!)
-        if (byte !== undefined) {
-          bytes[byteCount++] = byte
-        }
+    const textEncoder = new TextEncoder()
+    this.pieceFlags = new Uint8Array(vocabulary.length)
+    this.encodedPieces = vocabulary.map((piece, index) => {
+      const byte = BYTE_FALLBACK_PIECE.exec(piece)
+      if (byte) {
+        this.pieceFlags[index] = PIECE_HAS_TEXT
+        return Uint8Array.of(parseInt(byte[1], 16))
       }
-      return bytes.subarray(0, byteCount)
+      this.pieceFlags[index] = textPieceFlags(piece)
+      return textEncoder.encode(piece.replaceAll(WORD_START, ' '))
     })
     this.encodedPieces.forEach((bytes, index) => {
       if (bytes.length > 1 && bytes[0] === 0x20) {
@@ -278,41 +299,53 @@ export class GraniteCtcDecoder {
 
   groupWords(tokenSpans: readonly GraniteTokenSpan[]): GraniteDecodedWord[] {
     const words = new Array<GraniteDecodedWord>()
+    /** Whether each word follows the previous one without a space. */
+    const joined = new Array<boolean>()
     const wordBytes = new Array<number>()
     let wordStartFrame = -1
     let wordEndFrame = -1
     let firstToken = -1
     let lastToken = -1
-    const flushWord = () => {
-      if (wordBytes.length === 0) {
-        return
-      }
-      const text = this.textDecoder.decode(Uint8Array.from(wordBytes))
-      if (text.length > 0) {
+    let wordHasText = false
+    let joinsPrevious = false
+    let previousEndsUnspaced = false
+    const flushWord = (nextJoinsPrevious: boolean) => {
+      wordHasText = false
+      if (wordBytes.length > 0) {
         words.push({
-          text,
+          text: this.textDecoder.decode(Uint8Array.from(wordBytes)),
           startFrame: wordStartFrame,
           endFrame: wordEndFrame,
           firstToken,
           lastToken,
         })
+        joined.push(joinsPrevious)
+        wordBytes.length = 0
+        wordStartFrame = -1
+        wordEndFrame = -1
+        firstToken = -1
+        lastToken = -1
       }
-      wordBytes.length = 0
-      wordStartFrame = -1
-      wordEndFrame = -1
-      firstToken = -1
-      lastToken = -1
+      joinsPrevious = nextJoinsPrevious
     }
 
     for (let tokenIndex = 0; tokenIndex < tokenSpans.length; ++tokenIndex) {
       const token = tokenSpans[tokenIndex]
-      const piece = this.encodedPieces[token.id - this.numSpecialTokens]
+      const pieceIndex = token.id - this.numSpecialTokens
+      const piece = this.encodedPieces[pieceIndex]
       if (!piece) {
         continue
       }
+      const flags = this.pieceFlags[pieceIndex]
+      if (
+        wordHasText &&
+        ((flags & PIECE_STARTS_UNSPACED_WORD) !== 0 || (previousEndsUnspaced && (flags & PIECE_STARTS_WORD) !== 0))
+      ) {
+        flushWord(true)
+      }
       for (const byte of piece) {
         if (isAsciiWhitespace(byte)) {
-          flushWord()
+          flushWord(false)
           continue
         }
         if (wordBytes.length === 0) {
@@ -323,9 +356,13 @@ export class GraniteCtcDecoder {
         wordEndFrame = token.endFrame
         lastToken = tokenIndex
       }
+      if ((flags & PIECE_HAS_TEXT) !== 0) {
+        wordHasText = true
+      }
+      previousEndsUnspaced = (flags & PIECE_ENDS_UNSPACED) !== 0
     }
-    flushWord()
-    return words
+    flushWord(false)
+    return mergeDictionaryWords(words, joined)
   }
 
   decodeWords(rawIds: NumericArray): CtcWordFrameSpan[] {
@@ -560,7 +597,7 @@ function validateFrontendConfig(config: GraniteFrontendConfig): void {
     deltas: true,
     delta_win_length: 3,
     logmel_floor_db: 8,
-    num_special_tokens: 1,
+    num_special_tokens: 255,
     input_dim: 320,
     blank_id: 0,
     pad_multiple: 512,
@@ -600,28 +637,69 @@ function centeredMovingAverage(values: Float32Array, requestedWindowLength: numb
   return output
 }
 
-function createByteLevelReverseMap(): Map<number, number> {
-  const printableBytes = new Array<number>()
-  for (let byte = 0x21; byte <= 0x7e; ++byte) {
-    printableBytes.push(byte)
+let wordSegmenter: Intl.Segmenter | null | undefined
+
+/**
+ * Joins words written together without a space where `Intl.Segmenter` reads them as one dictionary
+ * word: the pieces 今 and 日は become 今日は. Piece boundaries the segmenter agrees with stay.
+ */
+function mergeDictionaryWords(words: GraniteDecodedWord[], joined: readonly boolean[]): GraniteDecodedWord[] {
+  if (wordSegmenter === undefined) {
+    wordSegmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('ja', { granularity: 'word' }) : null
   }
-  for (let byte = 0xa1; byte <= 0xac; ++byte) {
-    printableBytes.push(byte)
+  if (wordSegmenter === null || !joined.includes(true)) {
+    return words
   }
-  for (let byte = 0xae; byte <= 0xff; ++byte) {
-    printableBytes.push(byte)
+  const merged = new Array<GraniteDecodedWord>()
+  let runStart = 0
+  for (let runEnd = 1; runEnd <= words.length; ++runEnd) {
+    if (runEnd < words.length && joined[runEnd]) {
+      continue
+    }
+    const run = words.slice(runStart, runEnd)
+    const boundaries = new Set<number>()
+    if (run.length > 1) {
+      for (const { index } of wordSegmenter.segment(run.map((word) => word.text).join(''))) {
+        boundaries.add(index)
+      }
+    }
+    let current = run[0]
+    let position = 0
+    for (let index = 1; index < run.length; ++index) {
+      position += run[index - 1].text.length
+      const word = run[index]
+      if (boundaries.has(position)) {
+        merged.push(current)
+        current = word
+      } else {
+        current = {
+          text: current.text + word.text,
+          startFrame: current.startFrame,
+          endFrame: word.endFrame,
+          firstToken: current.firstToken,
+          lastToken: word.lastToken,
+        }
+      }
+    }
+    merged.push(current)
+    runStart = runEnd
   }
-  const bytes = printableBytes.slice()
-  const codepoints = printableBytes.slice()
-  const printableSet = new Set(printableBytes)
-  let replacementOffset = 0
-  for (let byte = 0; byte < 256; ++byte) {
-    if (!printableSet.has(byte)) {
-      bytes.push(byte)
-      codepoints.push(256 + replacementOffset++)
+  return merged
+}
+
+function textPieceFlags(piece: string): number {
+  const text = piece.replaceAll(WORD_START, '')
+  let flags = WORD_CHARACTER.test(text) ? PIECE_HAS_TEXT : 0
+  if (WORD_OPENING.test(text)) {
+    flags |= PIECE_STARTS_WORD
+    if (startsUnspacedScript(text)) {
+      flags |= PIECE_STARTS_UNSPACED_WORD
     }
   }
-  return new Map(codepoints.map((codepoint, index) => [codepoint, bytes[index]]))
+  if (endsUnspacedScript(text)) {
+    flags |= PIECE_ENDS_UNSPACED
+  }
+  return flags
 }
 
 function isAsciiWhitespace(byte: number): boolean {

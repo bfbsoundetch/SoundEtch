@@ -8,6 +8,7 @@ import type { Clip } from '../project/Clip'
 import type { Project } from '../project/Project'
 import { ProjectManager } from '../project/ProjectManager'
 import type { Track } from '../project/Track'
+import { joinTranscriptWords } from '../project/Transcription'
 import { findOutputCaptionWord } from '../video/OutputCaptionCues'
 import { OutputCaptionSource } from '../video/OutputCaptionSource'
 import { paintOutputCaption } from '../video/OutputCaptionPainter'
@@ -213,7 +214,7 @@ export class OutputCaptionsController {
       this.context.clearRect(0, 0, this.canvas.width, this.canvas.height)
       paintOutputCaption(this.context, cue, word, settings, 0, 0, this.canvas.width, this.canvas.height)
       this.canvas.dataset.position = settings.position ?? 'bottom'
-      const text = cue.words.map((word) => word.text).join(' ')
+      const text = joinTranscriptWords(cue.words.map((word) => word.text))
       this.canvas.setAttribute(
         'aria-label',
         `Captions: ${text}${word < 0 ? '' : ` — spoken word: ${cue.words[word].text}`}`,

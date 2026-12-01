@@ -1,4 +1,5 @@
 import { DEFAULT_OUTPUT_CAPTIONS, type OutputCaptionCue, type OutputCaptionSettings } from '../project/OutputCaptions'
+import { transcriptWordSeparator } from '../project/Transcription'
 
 type CaptionContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
@@ -30,17 +31,21 @@ function createLayout(
   context.font = font
   const space = context.measureText(' ').width
   const widths: number[] = []
-  const prefix = [0]
+  // Each word's left edge on one unbroken line; Japanese and Chinese words have no space between them.
+  const starts: number[] = []
+  let lineEnd = 0
   let ascent = settings.fontSize * 0.8
   let descent = settings.fontSize * 0.2
-  for (const word of cue.words) {
+  cue.words.forEach((word, index) => {
     const metrics = context.measureText(word.text)
+    if (index > 0 && transcriptWordSeparator(cue.words[index - 1].text, word.text)) lineEnd += space
+    starts.push(lineEnd)
     widths.push(metrics.width)
-    prefix.push(prefix[prefix.length - 1] + metrics.width + space)
+    lineEnd += metrics.width
     ascent = Math.max(ascent, metrics.actualBoundingBoxAscent)
     descent = Math.max(descent, metrics.actualBoundingBoxDescent)
-  }
-  const lineWidth = (start: number, end: number): number => prefix[end] - prefix[start] - space
+  })
+  const lineWidth = (start: number, end: number): number => starts[end - 1] + widths[end - 1] - starts[start]
   const availableWidth = width / viewportScale - 2 * 116
   const fullWidth = lineWidth(0, cue.words.length)
   let split = cue.words.length
@@ -63,11 +68,10 @@ function createLayout(
   const words: CaptionLayout['words'] = []
   let start = 0
   lines.forEach((end, line) => {
-    let wordX = -lineWidth(start, end) / 2
+    const lineStart = -lineWidth(start, end) / 2 - starts[start]
     const wordY = -descent - (lines.length - line - 1) * lineHeight
     for (let index = start; index < end; ++index) {
-      words.push({ text: cue.words[index].text, x: wordX, y: wordY })
-      wordX += widths[index] + space
+      words.push({ text: cue.words[index].text, x: lineStart + starts[index], y: wordY })
     }
     start = end
   })

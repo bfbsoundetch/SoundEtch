@@ -35,9 +35,12 @@ export interface TimedGraniteWord {
   readonly end: number
 }
 
-/** Letters (and apostrophes) in a word: the length proxy for its expected duration. */
+/**
+ * Letters, digits, and apostrophes in a word: the length proxy for its expected duration. A digit
+ * stands for at least one spoken letter, and each Japanese or Chinese character counts as one letter.
+ */
 function wordLetters(text: string): number {
-  return text.replace(/[^a-z']/gi, '').length
+  return text.match(/[\p{L}\p{M}\p{N}'’]/gu)?.length ?? 0
 }
 
 function logAdd(first: number, second: number): number {
@@ -209,7 +212,7 @@ export function ctcTokenPosteriors(
 }
 
 /**
- * Share of the non-blank distribution that a long word's prefix pieces need to
+ * Share of the text-token distribution that a long word's prefix pieces need to
  * show the word has begun. On TIMIT, 10% moved more late starts onto their
  * words than 40% did without making more starts early.
  */
@@ -228,7 +231,7 @@ const MIN_PREFIX_ONSET_LEAD_FRAMES = 2
 /** The previous word still occupies the frame after its spike or relocated onset. */
 const MIN_PREFIX_ONSET_FRAMES_AFTER_PREVIOUS_SPIKE = 2
 /**
- * Shorter words sit close to their spike, and their prefix pieces ("Ġo", "Ġa")
+ * Shorter words sit close to their spike, and their prefix pieces ("▁o", "▁a")
  * are too common to mark them.
  */
 const MIN_PREFIX_ONSET_LETTERS = 6
@@ -236,27 +239,28 @@ const MIN_PREFIX_ONSET_LETTERS = 6
 /**
  * Granite emits a word once it has heard enough to identify it, so a long
  * single-token word can spike several frames after it begins: "legislation"
- * spikes on "-lation". The non-blank vocabulary distribution shows the word
- * earlier, as its word-initial prefix pieces ("Ġlegisl"; "Ġag" for
+ * spikes on "-lation". The text-token distribution shows the word
+ * earlier, as its word-initial prefix pieces ("▁legisl"; "▁ag" for
  * "agriculture") take over from the previous word's. For each word of at
  * least six letters, returns the first frame, from the second frame after the
  * previous word's spike (or its relocated onset, when later), where its prefix
- * pieces hold at least 10% of the non-blank distribution and more than the
+ * pieces hold at least 10% of the text-token distribution and more than the
  * previous word's pieces, if that frame leads its spike by at least two
- * frames. Pieces that spell a prefix of both words ("Ġi" for "i issued") count
+ * frames. Pieces that spell a prefix of both words ("▁i" for "i issued") count
  * for neither.
  *
  * Granite also emits a segment's first word on the segment's first frame
  * wherever it is spoken: after the VAD pre-roll, a chunk's leading pause, or
  * seconds of music the VAD accepted as speech. The distribution still shows
- * the word where it is heard ("Ġwelcome" after an intro song). For a first
+ * the word where it is heard ("▁welcome" after an intro song). For a first
  * word on frame 0, of any length, returns the first frame of the last run
  * before its next token in which its prefix pieces hold at least 40% and more
  * than the next word's pieces. A run that touches the frame-0 spike is the
  * word itself, spoken from the segment start, and moves nothing.
  *
- * `vocabularyLogProbs` holds log P(token | non-blank) for `vocabularySize`
- * token ids per 80 ms frame, for the segment's real frames only.
+ * `vocabularyLogProbs` holds log P(token | text token) for `vocabularySize`
+ * token ids per 80 ms frame, for the segment's real frames only. Blank and
+ * task-token columns are not probabilities.
  */
 export function graniteWordOnsetFrames(
   words: readonly RawGraniteWord[],
@@ -803,7 +807,7 @@ export function timedWordsToTranscribedRanges(
       selectedRange,
       speechRegions,
     )
-    return [{ text: word.text, startSample, endSample, speechStartSample }]
+    return [{ text: word.text, startSample, endSample, speechStartSample, punctuated: true as const }]
   })
   ranges.sort((left, right) => left.startSample - right.startSample || left.endSample - right.endSample)
   return ranges

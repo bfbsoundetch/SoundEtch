@@ -7,17 +7,18 @@ import schema from '../node_modules/onnxruntime-web/lib/onnxjs/ort-schema/protob
 
 const { onnx } = schema
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const timingVersion = '2'
+const timingVersion = '3'
 const targetPath = resolve(root, `tmp/granite-publish/onnx-ctc/granite_timing_v${timingVersion}_q4f16.onnx`)
-const sourceUrl =
-  'https://huggingface.co/spaces/ibm-granite/granite-speech-streaming-webgpu/resolve/245e1e52c6fc01ba065c35b4af884d89cdca60de/onnx-ctc/ctc_conformer_q4f16.onnx'
-const modificationNotice =
-  'Modified by SoundEtch from the IBM Granite Speech q4f16 ONNX export in ibm-granite/granite-speech-streaming-webgpu at revision 245e1e52c6fc01ba065c35b4af884d89cdca60de. Adds frame_ids, token_ids, ctc_scores, and vocab_log_probs outputs and prunes unused graph components. Reuses the original external-weight file ctc_conformer_q4f16.onnx.data.'
+const sourceRevision = 'c3f59960a21ecac56964cf3e01dd01945c3bf173'
+const sourceUrl = `https://huggingface.co/spaces/ibm-granite/granite-speech-streaming-webgpu/resolve/${sourceRevision}/onnx-ctc/ctc_conformer_q4f16.onnx`
+const modificationNotice = `Modified by SoundEtch from the IBM Granite Speech q4f16 ONNX export in ibm-granite/granite-speech-streaming-webgpu at revision ${sourceRevision}. Adds frame_ids, token_ids, ctc_scores, and vocab_log_probs outputs and prunes unused graph components. Reuses the original external-weight file ctc_conformer_q4f16.onnx.data.`
 const externalWeights = 'ctc_conformer_q4f16.onnx.data'
 const prefix = `/soundetch_timing_v${timingVersion}/`
 const versionKey = 'soundetch.timing_version'
-const logits = '/model/out/Add_output_0'
+const logits = '/model/ctc_head/Add_output_0'
 const argmax = '/ArgMax_output_0'
+// Id 0 is the CTC blank and ids 1-254 are task tokens such as <|nospeech|>; text tokens start at 255.
+const numSpecialTokens = 255
 
 function valueInfo(name, elemType, dimensions) {
   return onnx.ValueInfoProto.fromObject({
@@ -66,14 +67,14 @@ function timingTail() {
   const endMax = prefix + 'end_max'
   const stepOne = prefix + 'step_one'
   const blank = prefix + 'blank'
+  const firstText = prefix + 'first_text'
   const finalKeep = prefix + 'final_keep'
   const previous = prefix + 'previous_ids'
   const next = prefix + 'next_ids'
   const repeated = prefix + 'repeated'
   const changed = prefix + 'changed'
   const repeatKeep = prefix + 'repeat_keep'
-  const isBlank = prefix + 'is_blank'
-  const nonblank = prefix + 'nonblank'
+  const isText = prefix + 'is_text'
   const keep = prefix + 'keep'
   const nonzero = prefix + 'nonzero'
   const positions = prefix + 'positions'
@@ -82,8 +83,8 @@ function timingTail() {
   const squeezed = prefix + 'squeezed'
   const vocabAxis = prefix + 'vocab_axis'
   const logitsFloat = prefix + 'logits_float'
-  const nonblankLogits = prefix + 'nonblank_logits'
-  const nonblankLogNorm = prefix + 'nonblank_log_norm'
+  const textLogits = prefix + 'text_logits'
+  const textLogNorm = prefix + 'text_log_norm'
   const batchedLogProbs = prefix + 'batched_vocab_log_probs'
 
   return {
@@ -95,6 +96,7 @@ function timingTail() {
       tensor('end_max', 7, ['9223372036854775807']),
       tensor('step_one', 7, [1]),
       tensor('blank', 7, [0]),
+      tensor('first_text', 7, [numSpecialTokens]),
       tensor('final_keep', 9, [1]),
       tensor('vocab_axis', 7, [2]),
     ],
@@ -106,9 +108,8 @@ function timingTail() {
       node('changed', 'Not', [repeated], changed),
       // The adjacent comparison has T-1 entries. The final frame always ends a run.
       node('repeat_keep', 'Concat', [changed, finalKeep], repeatKeep, [integer('axis', 0)]),
-      node('is_blank', 'Equal', ['frame_ids', blank], isBlank),
-      node('nonblank', 'Not', [isBlank], nonblank),
-      node('keep', 'And', [nonblank, repeatKeep], keep),
+      node('is_text', 'GreaterOrEqual', ['frame_ids', firstText], isText),
+      node('keep', 'And', [isText, repeatKeep], keep),
       node('nonzero', 'NonZero', [keep], nonzero),
       node('positions', 'Transpose', [nonzero], positions, [integers('perm', [1, 0])]),
       node('token_ids', 'GatherND', ['frame_ids', positions], 'token_ids'),
@@ -116,14 +117,14 @@ function timingTail() {
       node('compact', 'Gather', [logits, columns], compact, [integer('axis', 2)]),
       node('squeezed', 'Squeeze', [compact, axes], squeezed),
       node('ctc_scores', 'Cast', [squeezed], 'ctc_scores', [integer('to', 1)]),
-      // log P(token | non-blank) for every vocabulary id; the blank column is not a probability.
+      // log P(token | text token) for every vocabulary id; columns below the first text token are not probabilities.
       node('logits_float', 'Cast', [logits], logitsFloat, [integer('to', 1)]),
-      node('nonblank_logits', 'Slice', [logitsFloat, startOne, endMax, vocabAxis, stepOne], nonblankLogits),
-      node('nonblank_log_norm', 'ReduceLogSumExp', [nonblankLogits], nonblankLogNorm, [
+      node('text_logits', 'Slice', [logitsFloat, firstText, endMax, vocabAxis, stepOne], textLogits),
+      node('text_log_norm', 'ReduceLogSumExp', [textLogits], textLogNorm, [
         integers('axes', [2]),
         integer('keepdims', 1),
       ]),
-      node('batched_vocab_log_probs', 'Sub', [logitsFloat, nonblankLogNorm], batchedLogProbs),
+      node('batched_vocab_log_probs', 'Sub', [logitsFloat, textLogNorm], batchedLogProbs),
       node('vocab_log_probs', 'Squeeze', [batchedLogProbs, axes], 'vocab_log_probs'),
     ],
   }

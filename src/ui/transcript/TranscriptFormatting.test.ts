@@ -59,6 +59,16 @@ test('does not double punctuation already present in the text', () => {
   })
 })
 
+test('a paragraph with recognizer punctuation displays exactly as recognized', () => {
+  const recognized = words(['O', 'carro', 'e', 'i', 'bambini'], 400).map((word) => ({
+    ...word,
+    punctuated: true as const,
+  }))
+  expect(formatTranscriptParagraph(recognized, SAMPLE_RATE)).toEqual(
+    ['O', 'carro', 'e', 'i', 'bambini'].map((text) => ({ text, punctuation: '' })),
+  )
+})
+
 test('gap labels show tenths of a second below a minute and whole seconds from a minute', () => {
   expect(formatTranscriptGap('silence', 1_249, SAMPLE_RATE)).toBe('[silence 1.2s]')
   expect(formatTranscriptGap('silence', 59_949, SAMPLE_RATE)).toBe('[silence 59.9s]')

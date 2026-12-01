@@ -130,7 +130,8 @@ export function transcriptionRangesEqual(
         range.startSample === right[index].startSample &&
         range.endSample === right[index].endSample &&
         range.speechStartSample === right[index].speechStartSample &&
-        range.kind === right[index].kind,
+        range.kind === right[index].kind &&
+        range.punctuated === right[index].punctuated,
     )
   )
 }

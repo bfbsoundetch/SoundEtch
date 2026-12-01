@@ -12,6 +12,7 @@ interface TimedWord {
   readonly text: string
   readonly startSample: number
   readonly endSample: number
+  readonly punctuated?: true
 }
 
 /** Pause between words that earns a comma. Below the 600 ms VAD paragraph split. */
@@ -58,9 +59,11 @@ const TRAILING_PUNCTUATION = /[.,!?;:]$/
 
 /**
  * Display text for one VAD paragraph of raw Granite words: casing, pause commas, and a
- * terminal mark. Returns one entry per input word, in order.
+ * terminal mark. Returns one entry per input word, in order. A paragraph with words that carry
+ * the recognizer's own casing and punctuation shows its text as recognized.
  */
 export function formatTranscriptParagraph(words: readonly TimedWord[], sampleRate: number): FormattedTranscriptWord[] {
+  if (words.some((word) => word.punctuated)) return words.map((word) => ({ text: word.text, punctuation: '' }))
   const n = words.length
   if (n === 0) return []
 
