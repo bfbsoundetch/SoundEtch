@@ -49,7 +49,6 @@ import {
   buildSpeechSupportMask,
   computeFrameEnergies,
   ctcTokenPosteriors,
-  graniteLeadingWordOnset,
   graniteWordOnsetFrames,
   refineGraniteWords,
   timedWordsToTranscribedRanges,
@@ -712,7 +711,6 @@ async function transcribeGraniteSegment(
     let timed = timeGraniteWords(words, posteriors, onsetFrames, segmentDurationSeconds)
     if (posteriors !== null) {
       const segmentOffsetSeconds = segmentStart16kSample / GRANITE_SAMPLE_RATE
-      const leadingWordOnset = graniteLeadingWordOnset(words, onsetFrames, segmentDurationSeconds)
       timed = timed.map((word) => ({
         ...word,
         start: word.start + segmentOffsetSeconds,
@@ -725,7 +723,6 @@ async function transcribeGraniteSegment(
         SILERO_VAD_FRAME_SAMPLES / SILERO_VAD_SAMPLE_RATE,
         segmentOffsetSeconds,
         (segmentStart16kSample + audio.length) / GRANITE_SAMPLE_RATE,
-        leadingWordOnset === undefined ? undefined : leadingWordOnset + segmentOffsetSeconds,
       ).map((word) => ({
         ...word,
         start: word.start - segmentOffsetSeconds,

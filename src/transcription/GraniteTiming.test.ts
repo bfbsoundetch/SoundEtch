@@ -2,7 +2,6 @@ import {
   buildSpeechSupportMask,
   computeFrameEnergies,
   ctcTokenPosteriors,
-  graniteLeadingWordOnset,
   refineGraniteWords,
   timedWordsToTranscribedRanges,
   timeGraniteWords,
@@ -124,100 +123,6 @@ test('nearby acoustic edges cannot collapse a preceding short word', () => {
     { start: 5.554, end: 5.714 },
     { start: 5.714, end: 5.794 },
   ])
-})
-
-test('a first word emitted in the segment pre-roll moves onto its speech without reaching the next word', () => {
-  // Fireside Chat: the segment starts 750 ms before "friends"; Granite put "my" in that silence.
-  const words = [
-    { text: 'my', start: 10.45, end: 10.53 },
-    { text: 'friends', start: 11.01, end: 11.33 },
-  ]
-  const speech = new Uint8Array(400)
-  speech.fill(1, 339, 343)
-  speech.fill(1, 347, 358)
-  const [my, friends] = refineGraniteWords(words, speech, Float32Array.from(speech), 0.032, 10.4, 30.4)
-  expect(geometry([my])).toEqual([{ start: 339 * 0.032, end: 343 * 0.032 }])
-  expect(friends.start).toBe(11.01)
-})
-
-test('a first word in the leading silence starts with the speech where the next word already spikes', () => {
-  // Fireside Chat "and so it became": a chunk starts mid-pause; Granite put "and" at the chunk start
-  // and the "so" spike where speech resumes, leaving no speech between them.
-  const words = [
-    { text: 'and', start: 0, end: 0.08 },
-    { text: 'so', start: 0.48, end: 0.56 },
-  ]
-  const speech = new Uint8Array(60).fill(1, 15, 30)
-  const [and, so] = refineGraniteWords(words, speech, Float32Array.from(speech), 0.032, 0, 1.92)
-  expect(and.start).toBeCloseTo(15 * 0.032, 9)
-  expect(so.start).toBeCloseTo(15 * 0.032 + 0.02, 9)
-})
-
-test('leading-word relocation is limited to the pre-roll and ignores earlier segments and one-frame clicks', () => {
-  const late = [{ text: 'late', start: 11.3, end: 11.38 }]
-  const distantSpeech = new Uint8Array(400).fill(1, 370, 376)
-  const refineLate = (segmentStart: number) =>
-    geometry(refineGraniteWords(late, distantSpeech, Float32Array.from(distantSpeech), 0.032, segmentStart, 30))
-  expect(refineLate(10.4)).toEqual(geometry(late))
-  expect(refineLate(10.6)).toEqual([{ start: 370 * 0.032, end: 376 * 0.032 }])
-
-  const words = [
-    { text: 'my', start: 10.45, end: 10.53 },
-    { text: 'friends', start: 11.04, end: 11.3 },
-  ]
-  const speech = new Uint8Array(400)
-  speech.fill(1, 320, 326) // previous segment, including the frame straddling the 10.41 s start
-  speech[335] = 1 // click
-  speech.fill(1, 340, 344)
-  speech.fill(1, 346, 356)
-  const [my] = refineGraniteWords(words, speech, Float32Array.from(speech), 0.032, 10.41, 30.41)
-  expect(geometry([my])).toEqual([{ start: 340 * 0.032, end: 344 * 0.032 }])
-})
-
-test('a leading word in a pause the VAD still marks as speech moves onto the louder speech that follows', () => {
-  // A 20-second chunk boundary inside one speech region: Silero stays above the mask threshold
-  // through the pause, so only energy distinguishes the pause from "which".
-  const words = [
-    { text: 'which', start: 0.02, end: 0.1 },
-    { text: 'may', start: 0.6, end: 0.8 },
-  ]
-  const speech = new Uint8Array(40).fill(1)
-  const energies = new Float32Array(40).fill(0.006)
-  energies.fill(0.09, 12, 15)
-  energies.fill(0.1, 19)
-  const [which] = refineGraniteWords(words, speech, energies, 0.032, 0, 1.28)
-  expect(geometry([which])).toEqual([{ start: 12 * 0.032, end: 15 * 0.032 }])
-})
-
-test('a first word heard after music the VAD accepts starts at Granite evidence, not the segment start', () => {
-  // An intro song runs into "welcome everybody"; Silero and energy both treat the song as speech.
-  const words = [
-    { text: 'welcome', start: 0, end: 0.08 },
-    { text: 'everybody', start: 5.92, end: 6 },
-  ]
-  const speech = new Uint8Array(250).fill(1)
-  const energies = new Float32Array(250).fill(0.1)
-  const [unaided] = refineGraniteWords(words, speech, energies, 0.032, 0, 8)
-  expect(unaided.start).toBe(0)
-  const [welcome, everybody] = refineGraniteWords(words, speech, energies, 0.032, 0, 8, 5.48)
-  expect(welcome.start).toBe(5.48)
-  expect(welcome.end).toBeLessThanOrEqual(everybody.start)
-})
-
-test('energy keeps a first-word onset near Granite evidence and loses one that settled on earlier sound', () => {
-  // The segment starts in silence, then music, then "my friends": energy relocation picks the music.
-  const words = [
-    { text: 'my', start: 10.45, end: 10.53 },
-    { text: 'friends', start: 11.36, end: 11.6 },
-  ]
-  const speech = new Uint8Array(400)
-  speech.fill(1, 330, 345)
-  speech.fill(1, 352, 365)
-  const energies = Float32Array.from(speech)
-  const refineMy = (leadingWordOnset: number) =>
-    refineGraniteWords(words, speech, energies, 0.032, 10.4, 30.4, leadingWordOnset)[0].start
-  expect(refineMy(10.6)).toBeCloseTo(330 * 0.032, 9)
-  expect(refineMy(11.28)).toBe(11.28)
 })
 
 test('unsupported leading padding is removed without cutting a VAD-supported quiet onset', () => {
@@ -438,38 +343,6 @@ test('a long word starts where its prefix pieces overtake the previous word, not
   const lateSpans = [spans[0], { id: 4, startFrame: 5, endFrame: 6 }]
   const lateWords = [words[0], { ...words[1], startFrame: 5, endFrame: 6 }]
   expect(graniteWordOnsetFrames(lateWords, lateSpans, logProbs, 8, (text) => prefixIds[text])).toEqual([
-    undefined,
-    undefined,
-  ])
-})
-
-test('a first word Granite emitted on frame 0 starts where its prefix pieces last show it', () => {
-  // An intro song precedes "welcome everybody". Ids: 1 "welcome" (segment-initial piece),
-  // 2 "▁welcome", 3 "▁every", 4 "▁everybody".
-  const prefixIds: Record<string, number[]> = { welcome: [2], everybody: [3, 4] }
-  const spans = [
-    { id: 1, startFrame: 0, endFrame: 1 },
-    { id: 4, startFrame: 9, endFrame: 10 },
-  ]
-  const words = [
-    { text: 'welcome', startFrame: 0, endFrame: 1, firstToken: 0, lastToken: 0 },
-    { text: 'everybody', startFrame: 9, endFrame: 10, firstToken: 1, lastToken: 1 },
-  ]
-  const logProbs = vocabularyLogProbs(
-    [{ 1: 1 }, {}, { 2: 0.5 }, { 3: 0.6 }, {}, { 2: 0.9 }, { 2: 0.8 }, { 2: 0.3, 4: 0.2 }, { 4: 0.5 }, { 4: 1 }],
-    6,
-  )
-  // The song's "▁welcome" at frame 2 and "▁every" at frame 3 are neither word: "welcome" is heard
-  // from frame 5, and "everybody" cannot begin before frame 7, where its pieces overtake "▁welcome".
-  const onsets = graniteWordOnsetFrames(words, spans, logProbs, 6, (text) => prefixIds[text])
-  expect(onsets).toEqual([5, 7])
-  expect(graniteLeadingWordOnset(words, onsets, 10)).toBe(4.5 * 0.08)
-
-  // Evidence that touches the frame-0 spike is the word itself, spoken from the segment start.
-  const spokenAtStart = vocabularyLogProbs([{ 1: 1 }, { 2: 0.9 }, { 2: 0.7 }, {}, { 4: 1 }], 6)
-  const nearSpans = [spans[0], { id: 4, startFrame: 4, endFrame: 5 }]
-  const nearWords = [words[0], { ...words[1], startFrame: 4, endFrame: 5 }]
-  expect(graniteWordOnsetFrames(nearWords, nearSpans, spokenAtStart, 6, (text) => prefixIds[text])).toEqual([
     undefined,
     undefined,
   ])

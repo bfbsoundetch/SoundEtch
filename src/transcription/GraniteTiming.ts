@@ -1,7 +1,6 @@
 import type { TranscribedRange } from '../project/Transcription'
 import {
   GRANITE_SAMPLE_RATE,
-  GRANITE_VAD_SEGMENTATION_SETTINGS,
   SILERO_VAD_FRAME_SAMPLES,
   type SelectedSourceSampleRange,
   type GraniteSpeechSegment,
@@ -218,17 +217,11 @@ export function ctcTokenPosteriors(
  */
 const PREFIX_ONSET_SHARE = 0.1
 /**
- * Share a segment's first word emitted on frame 0 needs. Its search runs back
- * through audio before the word, such as music the VAD accepted, where its
- * pieces can hold small shares.
- */
-const LEADING_PREFIX_ONSET_SHARE = 0.4
-/**
  * Prefix evidence must lead the word's spike by this many 80 ms frames to move
  * its start; one frame ahead is within the spike's own timing error.
  */
 const MIN_PREFIX_ONSET_LEAD_FRAMES = 2
-/** The previous word still occupies the frame after its spike or relocated onset. */
+/** The previous word still occupies the frame after its spike. */
 const MIN_PREFIX_ONSET_FRAMES_AFTER_PREVIOUS_SPIKE = 2
 /**
  * Shorter words sit close to their spike, and their prefix pieces ("▁o", "▁a")
@@ -243,20 +236,10 @@ const MIN_PREFIX_ONSET_LETTERS = 6
  * earlier, as its word-initial prefix pieces ("▁legisl"; "▁ag" for
  * "agriculture") take over from the previous word's. For each word of at
  * least six letters, returns the first frame, from the second frame after the
- * previous word's spike (or its relocated onset, when later), where its prefix
- * pieces hold at least 10% of the text-token distribution and more than the
- * previous word's pieces, if that frame leads its spike by at least two
- * frames. Pieces that spell a prefix of both words ("▁i" for "i issued") count
- * for neither.
- *
- * Granite also emits a segment's first word on the segment's first frame
- * wherever it is spoken: after the VAD pre-roll, a chunk's leading pause, or
- * seconds of music the VAD accepted as speech. The distribution still shows
- * the word where it is heard ("▁welcome" after an intro song). For a first
- * word on frame 0, of any length, returns the first frame of the last run
- * before its next token in which its prefix pieces hold at least 40% and more
- * than the next word's pieces. A run that touches the frame-0 spike is the
- * word itself, spoken from the segment start, and moves nothing.
+ * previous word's spike, where its prefix pieces hold at least 10% of the
+ * text-token distribution and more than the previous word's pieces, if that
+ * frame leads its spike by at least two frames. Pieces that spell a prefix of
+ * both words ("▁i" for "i issued") count for neither.
  *
  * `vocabularyLogProbs` holds log P(token | text token) for `vocabularySize`
  * token ids per 80 ms frame, for the segment's real frames only. Blank and
@@ -269,9 +252,8 @@ export function graniteWordOnsetFrames(
   vocabularySize: number,
   prefixTokenIds: (text: string) => readonly number[],
 ): Array<number | undefined> {
-  const frameCount = Math.floor(vocabularyLogProbs.length / vocabularySize)
   const prefixIds = words.map((word) => prefixTokenIds(word.text))
-  const showsWord = (frame: number, ownIds: readonly number[], otherIds: readonly number[], share: number): boolean => {
+  const showsWord = (frame: number, ownIds: readonly number[], otherIds: readonly number[]): boolean => {
     const row = frame * vocabularySize
     let own = 0
     for (const id of ownIds) {
@@ -281,47 +263,28 @@ export function graniteWordOnsetFrames(
     for (const id of otherIds) {
       other += Math.exp(vocabularyLogProbs[row + id])
     }
-    return own >= share && own > other
+    return own >= PREFIX_ONSET_SHARE && own > other
   }
-  const onsets = new Array<number | undefined>()
-  for (const [index, word] of words.entries()) {
-    const spike = tokenSpans[word.firstToken]
-    if (index === 0 && spike.startFrame === 0) {
-      const nextIds = prefixIds[1] ?? []
-      const ownIds = prefixIds[0].filter((id) => !nextIds.includes(id))
-      const otherIds = nextIds.filter((id) => !prefixIds[0].includes(id))
-      let frame = Math.min(frameCount, tokenSpans[word.firstToken + 1]?.startFrame ?? frameCount) - 1
-      while (frame >= spike.endFrame && !showsWord(frame, ownIds, otherIds, LEADING_PREFIX_ONSET_SHARE)) {
-        --frame
-      }
-      while (frame > spike.endFrame && showsWord(frame - 1, ownIds, otherIds, LEADING_PREFIX_ONSET_SHARE)) {
-        --frame
-      }
-      onsets.push(frame > spike.endFrame ? frame : undefined)
-      continue
-    }
+  return words.map((word, index) => {
     if (wordLetters(word.text) < MIN_PREFIX_ONSET_LETTERS) {
-      onsets.push(undefined)
-      continue
+      return undefined
     }
     const previousIds = index > 0 ? prefixIds[index - 1] : []
     const ownIds = prefixIds[index].filter((id) => !previousIds.includes(id))
     const otherIds = previousIds.filter((id) => !prefixIds[index].includes(id))
     const firstFrame =
-      index > 0
-        ? Math.max(tokenSpans[words[index - 1].firstToken].startFrame, onsets[index - 1] ?? 0) +
-          MIN_PREFIX_ONSET_FRAMES_AFTER_PREVIOUS_SPIKE
-        : 0
-    let onset: number | undefined
-    for (let frame = firstFrame; frame <= spike.startFrame - MIN_PREFIX_ONSET_LEAD_FRAMES; ++frame) {
-      if (showsWord(frame, ownIds, otherIds, PREFIX_ONSET_SHARE)) {
-        onset = frame
-        break
+      index > 0 ? tokenSpans[words[index - 1].firstToken].startFrame + MIN_PREFIX_ONSET_FRAMES_AFTER_PREVIOUS_SPIKE : 0
+    for (
+      let frame = firstFrame;
+      frame <= tokenSpans[word.firstToken].startFrame - MIN_PREFIX_ONSET_LEAD_FRAMES;
+      ++frame
+    ) {
+      if (showsWord(frame, ownIds, otherIds)) {
+        return frame
       }
     }
-    onsets.push(onset)
-  }
-  return onsets
+    return undefined
+  })
 }
 
 /**
@@ -378,34 +341,6 @@ export function timeGraniteWords(
   })
 }
 
-/**
- * Segment seconds, at the middle of the frame, where Granite's prefix
- * evidence hears a first word it emitted on frame 0: the onset
- * `graniteWordOnsetFrames` returns after that word's spike.
- */
-export function graniteLeadingWordOnset(
-  words: readonly RawGraniteWord[],
-  onsetFrames: readonly (number | undefined)[],
-  durationSeconds: number,
-): number | undefined {
-  const onsetFrame = onsetFrames[0]
-  if (words.length === 0 || onsetFrame === undefined || onsetFrame <= words[0].startFrame) {
-    return undefined
-  }
-  return Math.max(0, Math.min(durationSeconds, frameSeconds(onsetFrame + 0.5)))
-}
-
-/** Speech runs shorter than this are treated as clicks, not a word. */
-const MIN_RELOCATION_RUN_FRAMES = 2
-
-/**
- * Leading-word speech must reach this fraction of the loudest frame before the
- * next word. Stricter than the 10% used for word extents: inside a long speech
- * region, Silero probability can stay above the speech-mask threshold through
- * pauses, so energy is what separates the pause from the word.
- */
-const RELOCATION_ENERGY_RATIO = 0.2
-
 /** Fraction of the loudest nearby frame's amplitude that counts as speech for word extents. */
 const ACTIVITY_RATIO = 0.1
 /** Seconds on each side of a word's spike searched for its loudest nearby frame. */
@@ -436,101 +371,11 @@ const NOISE_FLOOR_QUANTILE = 0.1
 const NOISE_FLOOR_WINDOW_SECONDS = 10
 const MIN_WORD_SECONDS = 0.02
 /**
- * Energy places a first word's onset on 32 ms frames, so it is kept within
- * this distance of where Granite's prefix evidence hears the word (the middle
- * of an 80 ms frame). Farther apart, energy settled on other sound: music or
- * noise the VAD accepted as speech before the word.
- */
-const LEADING_ONSET_TOLERANCE_SECONDS = 0.2
-/**
  * A segment's first word follows silence, so when its start lands inside speech, it moves back to
  * where that speech run begins, at most this far. The multilingual model's spike for a word after
  * silence lags its onset: on LibriSpeech this cut first-word starts more than 100 ms off from 18% to 5%.
  */
 const LEADING_ONSET_BACKTRACK_SECONDS = 0.2
-
-/**
- * Granite emits a segment's first word on the segment's first frame. When
- * `graniteWordOnsetFrames` finds no later prefix evidence for it, the word can
- * still sit inside the VAD pre-roll or a 20-second chunk's leading pause, up
- * to 750 ms before the speech it transcribes. Bounded refinement cannot reach
- * that far, so a first word that starts within that leading window and is at
- * least 80% unsupported starts at the nearest supported speech run between the
- * segment start and the next word. When the next word's spike already sits
- * where that speech begins, the first word starts at the first supported run
- * before the next word ends.
- */
-function relocateLeadingWord(
-  anchor: TimedGraniteWord,
-  nextStart: number,
-  nextEnd: number,
-  segmentStartSeconds: number,
-  speechMask: Uint8Array,
-  frameEnergies: Float32Array,
-  frameSeconds: number,
-): number | undefined {
-  if (anchor.start >= segmentStartSeconds + GRANITE_VAD_SEGMENTATION_SETTINGS.preSpeechMs / 1_000) {
-    return undefined
-  }
-  // Frames straddling the segment start belong partly to the previous segment.
-  const firstFrame = Math.ceil(segmentStartSeconds / frameSeconds)
-  const lastFrame = Math.min(speechMask.length, frameEnergies.length, Math.ceil(nextStart / frameSeconds))
-  let peak = 0
-  for (let frame = firstFrame; frame < lastFrame; ++frame) {
-    peak = Math.max(peak, frameEnergies[frame])
-  }
-  const threshold = Math.max(1e-5, peak * RELOCATION_ENERGY_RATIO)
-  const active = (frame: number): boolean => speechMask[frame] !== 0 && frameEnergies[frame] >= threshold
-
-  const anchorFirstFrame = Math.floor(anchor.start / frameSeconds)
-  const anchorLastFrame = Math.min(speechMask.length, Math.ceil(anchor.end / frameSeconds))
-  let supportedFrames = 0
-  for (let frame = anchorFirstFrame; frame < anchorLastFrame; ++frame) {
-    if (active(frame)) {
-      ++supportedFrames
-    }
-  }
-  if (supportedFrames > (anchorLastFrame - anchorFirstFrame) * 0.2) {
-    return undefined
-  }
-
-  let bestStart: number | undefined
-  let bestDistance = Infinity
-  for (let frame = firstFrame; frame < lastFrame;) {
-    if (!active(frame)) {
-      ++frame
-      continue
-    }
-    const runStart = frame
-    while (frame < lastFrame && active(frame)) {
-      ++frame
-    }
-    if (frame - runStart < MIN_RELOCATION_RUN_FRAMES) {
-      continue
-    }
-    const start = runStart * frameSeconds
-    const end = Math.min(frame * frameSeconds, nextStart)
-    const distance = Math.max(start - anchor.end, anchor.start - end, 0)
-    if (end - start >= MIN_WORD_SECONDS && distance < bestDistance) {
-      bestStart = start
-      bestDistance = distance
-    }
-  }
-  if (bestStart !== undefined) {
-    return bestStart
-  }
-  const nextEndFrame = Math.min(speechMask.length, frameEnergies.length, Math.ceil(nextEnd / frameSeconds))
-  for (let frame = lastFrame; frame + MIN_RELOCATION_RUN_FRAMES <= nextEndFrame; ++frame) {
-    let runFrames = 0
-    while (runFrames < MIN_RELOCATION_RUN_FRAMES && active(frame + runFrames)) {
-      ++runFrames
-    }
-    if (runFrames === MIN_RELOCATION_RUN_FRAMES) {
-      return frame * frameSeconds
-    }
-  }
-  return undefined
-}
 
 /**
  * A spike that sits in a pause starts its word where speech resumes, keeping
@@ -581,11 +426,6 @@ function speechOnsetStart(
  * suggest (quiet fricatives), and never pass the next word's start, a
  * letter-based length cap, or the segment.
  *
- * `leadingWordOnset` (from `graniteLeadingWordOnset`, in interval seconds) is
- * where Granite's prefix evidence hears a first word it emitted on frame 0.
- * Energy still places that word's onset unless it lands more than 200 ms away;
- * the word then starts at the evidence, or where speech resumes after it.
- *
  * A first word whose start lands inside speech starts where that speech run
  * begins, when the run begins within 200 ms before it.
  */
@@ -596,7 +436,6 @@ export function refineGraniteWords(
   frameSeconds: number,
   segmentStartSeconds: number,
   segmentEndSeconds: number,
-  leadingWordOnset?: number,
 ): TimedGraniteWord[] {
   // Frames straddling the segment start belong partly to the previous segment.
   const segmentFirstFrame = Math.ceil(segmentStartSeconds / frameSeconds)
@@ -633,42 +472,12 @@ export function refineGraniteWords(
       frameEnergies[frame] >= threshold
   }
 
-  const anchors = words.slice()
   const starts = new Array<number>(words.length)
   words.forEach((anchor, index) => {
     const nextAnchorStart = words[index + 1]?.start ?? segmentEndSeconds
     const searchEnd = Math.min(nextAnchorStart, Math.max(anchor.end, anchor.start + ONSET_SEARCH_SECONDS))
-    const relocated =
-      index === 0
-        ? relocateLeadingWord(
-            anchor,
-            nextAnchorStart,
-            words[index + 1]?.end ?? segmentEndSeconds,
-            segmentStartSeconds,
-            speechMask,
-            frameEnergies,
-            frameSeconds,
-          )
-        : undefined
-    let start =
-      relocated ??
-      speechOnsetStart(anchor, searchEnd, activityAround(anchor.start), speechMask, frameSeconds, index === 0)
-    if (
-      index === 0 &&
-      leadingWordOnset !== undefined &&
-      Math.abs(start - leadingWordOnset) > LEADING_ONSET_TOLERANCE_SECONDS
-    ) {
-      anchors[0] = { text: anchor.text, start: leadingWordOnset, end: leadingWordOnset }
-      start = speechOnsetStart(
-        anchors[0],
-        Math.min(nextAnchorStart, leadingWordOnset + ONSET_SEARCH_SECONDS),
-        activityAround(leadingWordOnset),
-        speechMask,
-        frameSeconds,
-        true,
-      )
-    }
-    if (index === 0 && relocated === undefined) {
+    let start = speechOnsetStart(anchor, searchEnd, activityAround(anchor.start), speechMask, frameSeconds, index === 0)
+    if (index === 0) {
       const active = activityAround(anchor.start)
       const startFrame = Math.floor(start / frameSeconds)
       const limit = Math.max(segmentFirstFrame, Math.floor((start - LEADING_ONSET_BACKTRACK_SECONDS) / frameSeconds))
@@ -684,7 +493,7 @@ export function refineGraniteWords(
       index > 0 ? Math.max(start, starts[index - 1] + MIN_WORD_SECONDS) : Math.max(start, segmentStartSeconds)
   })
 
-  return anchors.map((anchor, index) => {
+  return words.map((anchor, index) => {
     const start = starts[index]
     const nextStart = index + 1 < words.length ? starts[index + 1] : segmentEndSeconds
     const active = activityAround(anchor.start, true)
