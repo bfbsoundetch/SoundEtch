@@ -330,6 +330,24 @@ Exports and Freeze effects hand rendered audio to the encoder, and so advance th
 
 Choose **Automate** on a track or Output effect to edit its timeline points. Each point's row in the top panel has a **Delete** button; deleting the last point leaves the parameter's initial value unchanged. Automation edits are saved with the project and support **Ctrl/⌘+Z** to undo and **Ctrl/⌘+Shift+Z** to redo without leaving automation, including when point fields or the parameter selector have focus. The Edit menu offers the same actions. Undoing the addition of the effect being automated exits automation safely. **Back** in either the point editor or the timeline header exits automation, clears the timeline overlay, and restores the normal timeline controls.
 
+### Equalizer
+
+Add **Equalizer** from a track's **Effects** chain or Output's **Audio** chain. SoundEtch EQ lives in
+`src/effects/equalizer/soundetch-eq` and replaces the patched WEQ8 dependency.
+
+Four bands each offer **Peak**, **Low shelf**, or **High shelf**, plus frequency and gain; **Q** controls peak width.
+Dedicated **High-pass** and **Low-pass** filters offer **12 dB/octave** or **24 dB/octave** Butterworth slopes and
+start bypassed. Choose a filter and edit its settings in the left sidebar, or drag its handle; arrow keys adjust
+frequency and gain. Changes preview live and support undo/redo, including rapid drag/release gestures.
+The response graph and output spectrum use the remaining width and resize with the top panel; the sidebar
+scrolls independently when its controls need more height.
+
+If Chrome on macOS misses a mouse release, losing pointer capture saves the last previewed EQ position instead
+of reverting it. Escape, canceled pointer gestures, and loss of focus still restore the original settings.
+
+Compatible saved four-band WEQ8 settings retain their settings and automation. Older configurations with active
+filters that cannot fit the six-filter design report an error instead of silently discarding or changing those filters.
+
 ### Output effects
 
 The Output effect chain processes the mix of all tracks, after each track's own effects, gain, mute/solo, and pan, during playback and in every audio and MP4 export. Open it with the Output header's **Effects** button or the Output panel's **Audio** view. It runs from **All tracks** to **Final mix** with the same catalog and controls as a track's chain: effect editors, **Bypass** (immediate during playback), reordering, removal, undo/redo, and live parameter changes while playing. The chain is saved with the project, travels in project archives, and starts empty in projects created before it existed. Freeze effects renders only its tracks' chains: the frozen track still plays through the Output chain, which would otherwise apply twice.

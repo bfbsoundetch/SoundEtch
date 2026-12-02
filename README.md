@@ -19,24 +19,6 @@ Try it at [soundetch.org](https://soundetch.org).
 - Automatic saving; accidentally closing the page won't destroy your progress.
 - Optional cloud backup with your DropBox or S3-compatible storage.
 
-## Equalizer
-
-Add **Equalizer** from a track's **Effects** chain or Output's **Audio** chain. SoundEtch EQ lives in
-`src/effects/equalizer/soundetch-eq` and replaces the patched WEQ8 dependency.
-
-Four bands each offer **Peak**, **Low shelf**, or **High shelf**, plus frequency and gain; **Q** controls peak width.
-Dedicated **High-pass** and **Low-pass** filters offer **12 dB/octave** or **24 dB/octave** Butterworth slopes and
-start bypassed. Choose a filter and edit its settings in the left sidebar, or drag its handle; arrow keys adjust
-frequency and gain. Changes preview live and support undo/redo, including rapid drag/release gestures.
-The response graph and output spectrum use the remaining width and resize with the top panel; the sidebar
-scrolls independently when its controls need more height.
-
-If Chrome on macOS misses a mouse release, losing pointer capture saves the last previewed EQ position instead
-of reverting it. Escape, canceled pointer gestures, and loss of focus still restore the original settings.
-
-Compatible saved four-band WEQ8 settings retain their settings and automation. Older configurations with active
-filters that cannot fit the six-filter design report an error instead of silently discarding or changing those filters.
-
 ## Development
 
 Detailed behavior, testing, and deployment documentation lives in [AGENTS.md](AGENTS.md).
