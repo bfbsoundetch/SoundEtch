@@ -1,10 +1,12 @@
 import type { BackgroundBlurRequest, BackgroundBlurResponse } from './BackgroundBlurWorker'
 
-/** A camera picture with its background blurred, produced by a worker until stopped. */
+/** A camera picture with its background blurred or replaced by an image, produced by a worker until stopped. */
 export interface BackgroundBlur {
-  /** The blurred picture; frames keep the camera's capture timestamps. */
+  /** The processed picture; frames keep the camera's capture timestamps. */
   readonly track: MediaStreamTrack
-  /** Stops the blurred track and the worker; the camera track is left as it is. */
+  /** Replaces the background with `image` from the next frames on, or blurs it again when null. */
+  setImage(image: Blob | null): void
+  /** Stops the processed track and the worker; the camera track is left as it is. */
   stop(): void
 }
 
@@ -49,12 +51,13 @@ async function detectSupport(): Promise<boolean> {
 }
 
 /**
- * Starts blurring the background of `camera`, which stays the caller's to stop. Resolves once the model is loaded, so
- * the blurred track never shows an unblurred frame; rejects when the blur cannot run here. `onError` reports a later
- * failure, after which the blurred track gets no more frames.
+ * Starts blurring the background of `camera`, or replacing it with `image`; the camera stays the caller's to stop.
+ * Resolves once the model and image are loaded, so the track never shows an unprocessed frame; rejects when the blur
+ * cannot run here. `onError` reports a later failure, after which the track gets no more frames.
  */
 export async function startBackgroundBlur(
   camera: MediaStreamTrack,
+  image: Blob | null,
   onError: (error: Error) => void,
 ): Promise<BackgroundBlur> {
   const worker = new Worker(new URL('./BackgroundBlurWorker.ts', import.meta.url), { type: 'module' })
@@ -77,13 +80,13 @@ export async function startBackgroundBlur(
     if (data.type == 'error') return fail(new Error(data.message))
     if (stopped) return data.track?.stop()
     track ??= data.track ?? null
-    if (!track) return fail(new Error('The background blur worker returned no track'))
+    if (!track) return fail(new Error('The camera background worker returned no track'))
     started = true
     ready.resolve(track)
   }
   worker.onerror = (event) => {
     event.preventDefault()
-    fail(new Error(event.message || 'The background blur worker failed'))
+    fail(new Error(event.message || 'The camera background worker failed'))
   }
 
   try {
@@ -92,11 +95,11 @@ export async function startBackgroundBlur(
       const { readable } = new Processor({ track: camera })
       const generator = new Generator({ kind: 'video' })
       track = generator
-      const request: BackgroundBlurRequest = { type: 'start', readable, writable: generator.writable }
+      const request: BackgroundBlurRequest = { type: 'start', image, readable, writable: generator.writable }
       worker.postMessage(request, [readable, generator.writable])
     } else {
       const clone = camera.clone()
-      const request: BackgroundBlurRequest = { type: 'start', track: clone }
+      const request: BackgroundBlurRequest = { type: 'start', image, track: clone }
       try {
         worker.postMessage(request, [clone as unknown as Transferable])
       } catch (error) {
@@ -105,7 +108,9 @@ export async function startBackgroundBlur(
         throw error
       }
     }
-    return { track: await ready.promise, stop }
+    const setImage = (image: Blob | null) =>
+      worker.postMessage({ type: 'image', image } satisfies BackgroundBlurRequest)
+    return { track: await ready.promise, setImage, stop }
   } catch (error) {
     stopped = true
     track?.stop()

@@ -18,6 +18,7 @@ interface Program {
   readonly program: WebGLProgram
   readonly size: WebGLUniformLocation | null
   readonly step: WebGLUniformLocation | null
+  readonly cover: WebGLUniformLocation | null
 }
 
 const FRAGMENT_HEADER = `#version 300 es
@@ -74,18 +75,28 @@ const COMPOSITE_SHADER = `${FRAGMENT_HEADER}
 uniform sampler2D u_frame;
 uniform sampler2D u_mask;
 uniform sampler2D u_background;
+uniform sampler2D u_image;
+// Scale and offset from frame to image coordinates, so the image fills the frame cropped rather than stretched; a
+// zero scale shows the blurred background instead.
+uniform vec4 u_cover;
 void main() {
   vec2 uv = vec2(gl_FragCoord.x, u_size.y - gl_FragCoord.y) / u_size;
   vec3 sharp = texture(u_frame, uv).rgb;
-  vec4 blurred = texture(u_background, uv);
-  // Deep inside the person no background is near; the sharp picture shows there anyway.
-  vec3 background = blurred.a > 0.004 ? blurred.rgb / blurred.a : sharp;
+  vec3 background;
+  if (u_cover.x > 0.0) {
+    background = texture(u_image, uv * u_cover.xy + u_cover.zw).rgb;
+  } else {
+    vec4 blurred = texture(u_background, uv);
+    // Deep inside the person no background is near; the sharp picture shows there anyway.
+    background = blurred.a > 0.004 ? blurred.rgb / blurred.a : sharp;
+  }
   result = vec4(mix(background, sharp, person(texture(u_mask, uv).r, 0.25, 0.75)), 1.0);
 }`
 
 /**
- * Blurs what is behind the person in camera frames on the GPU: a selfie segmentation network finds the person, the
- * background is blurred at a quarter of the frame size, and the two are blended along the network's confidence.
+ * Blurs or replaces what is behind the person in camera frames on the GPU: a selfie segmentation network finds the
+ * person, the background is blurred at a quarter of the frame size or taken from an image, and the two are blended
+ * along the network's confidence.
  */
 export class BackgroundBlurRenderer {
   private readonly gl: WebGL2RenderingContext
@@ -94,6 +105,7 @@ export class BackgroundBlurRenderer {
   private readonly frameTexture: WebGLTexture
   private readonly programs: Record<'input' | 'background' | 'blur' | 'composite', Program>
   private blurTargets: [Target, Target] | null = null
+  private image: { readonly texture: WebGLTexture; readonly width: number; readonly height: number } | null = null
 
   constructor(
     private readonly canvas: OffscreenCanvas,
@@ -117,12 +129,26 @@ export class BackgroundBlurRenderer {
       input: this.createProgram(INPUT_SHADER, ['u_frame']),
       background: this.createProgram(BACKGROUND_SHADER, ['u_frame', 'u_mask']),
       blur: this.createProgram(BLUR_SHADER, ['u_source']),
-      composite: this.createProgram(COMPOSITE_SHADER, ['u_frame', 'u_mask', 'u_background']),
+      composite: this.createProgram(COMPOSITE_SHADER, ['u_frame', 'u_mask', 'u_background', 'u_image']),
     }
     this.frameTexture = this.createTexture()
   }
 
-  /** Returns `frame` with its background blurred and its timestamp kept; the caller still owns `frame`. */
+  /** Replaces the background with `image`, scaled to fill the frame, or blurs it again when null. */
+  setBackgroundImage(image: ImageBitmap | null): void {
+    const gl = this.gl
+    if (this.image) gl.deleteTexture(this.image.texture)
+    this.image = null
+    if (!image) return
+    const texture = this.createTexture()
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image)
+    // Images are usually larger than the frame; mipmaps keep them from aliasing when scaled down.
+    gl.generateMipmap(gl.TEXTURE_2D)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+    this.image = { texture, width: image.width, height: image.height }
+  }
+
+  /** Returns `frame` with its background blurred or replaced and its timestamp kept; the caller still owns `frame`. */
   render(frame: VideoFrame): VideoFrame {
     const gl = this.gl
     const width = frame.displayWidth
@@ -133,6 +159,7 @@ export class BackgroundBlurRenderer {
       this.resizeBlurTargets(width, height)
     }
     const [blurred, scratch] = this.blurTargets!
+    const { blur, composite } = this.programs
     gl.bindTexture(gl.TEXTURE_2D, this.frameTexture)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame)
 
@@ -140,10 +167,18 @@ export class BackgroundBlurRenderer {
     this.draw(this.programs.input, { ...input, width: input.width * input.slices }, [this.frameTexture])
     this.network.run()
     const mask = this.network.output.texture
-    this.draw(this.programs.background, blurred, [this.frameTexture, mask])
-    this.draw(this.programs.blur, scratch, [blurred.texture], [1 / scratch.width, 0])
-    this.draw(this.programs.blur, blurred, [scratch.texture], [0, 1 / blurred.height])
-    this.draw(this.programs.composite, { framebuffer: null, width, height }, [this.frameTexture, mask, blurred.texture])
+    if (!this.image) {
+      this.draw(this.programs.background, blurred, [this.frameTexture, mask])
+      this.draw(blur, scratch, [blurred.texture], () => gl.uniform2f(blur.step, 1 / scratch.width, 0))
+      this.draw(blur, blurred, [scratch.texture], () => gl.uniform2f(blur.step, 0, 1 / blurred.height))
+    }
+    const cover = this.image ? coverTransform(width, height, this.image) : [0, 0, 0, 0]
+    this.draw(
+      composite,
+      { framebuffer: null, width, height },
+      [this.frameTexture, mask, blurred.texture, this.image?.texture ?? blurred.texture],
+      () => gl.uniform4fv(composite.cover, cover),
+    )
 
     if (gl.isContextLost()) throw new Error('The graphics context was lost')
     return new VideoFrame(this.canvas, {
@@ -156,6 +191,7 @@ export class BackgroundBlurRenderer {
     const gl = this.gl
     this.network.dispose()
     this.deleteBlurTargets()
+    this.setBackgroundImage(null)
     gl.deleteTexture(this.frameTexture)
     for (const { program } of Object.values(this.programs)) gl.deleteProgram(program)
     gl.deleteShader(this.vertexShader)
@@ -165,7 +201,7 @@ export class BackgroundBlurRenderer {
     program: Program,
     target: { framebuffer: WebGLFramebuffer | null; width: number; height: number },
     textures: readonly WebGLTexture[],
-    step: readonly [number, number] = [0, 0],
+    setUniforms = () => {},
   ) {
     const gl = this.gl
     gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer)
@@ -176,7 +212,7 @@ export class BackgroundBlurRenderer {
       gl.bindTexture(gl.TEXTURE_2D, texture)
     })
     gl.uniform2f(program.size, target.width, target.height)
-    gl.uniform2f(program.step, step[0], step[1])
+    setUniforms()
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 
@@ -224,8 +260,15 @@ export class BackgroundBlurRenderer {
       program,
       size: gl.getUniformLocation(program, 'u_size'),
       step: gl.getUniformLocation(program, 'u_step'),
+      cover: gl.getUniformLocation(program, 'u_cover'),
     }
   }
+}
+
+/** Scale and offset of frame coordinates that crop `image` to the frame's shape, centered, instead of stretching it. */
+function coverTransform(width: number, height: number, image: { width: number; height: number }): number[] {
+  const excess = image.width / image.height / (width / height)
+  return excess > 1 ? [1 / excess, 1, (1 - 1 / excess) / 2, 0] : [1, excess, 0, (1 - excess) / 2]
 }
 
 function gaussianWeights(): number[] {

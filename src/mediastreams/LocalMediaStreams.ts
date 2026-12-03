@@ -50,7 +50,7 @@ export class LocalMediaStreams {
     if (LocalMediaStreams.localAVDeviceMediaStream.getVideoTracks().length > 0) {
       return Promise.resolve(LocalMediaStreams.localAVDeviceMediaStream)
     }
-    // Starting the background blur takes a moment; clicking again meanwhile must not open a second camera.
+    // A background effect takes a moment to start; clicking again meanwhile must not open a second camera.
     LocalMediaStreams.cameraStart ??= LocalCamera.open({
       replaceTrack: (previous, next) => LocalMediaStreams.replaceVideoTrack(previous, next),
       ended: () => LocalMediaStreams.endVideoDeviceStream(),

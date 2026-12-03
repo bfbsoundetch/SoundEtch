@@ -717,20 +717,56 @@
                   <span>solo</span>
                 </button>
               </div>
-              <div id="meeting-camera-options" role="group" aria-label="Camera" hidden>
-                <div class="meeting-settings-heading" aria-hidden="true">Camera</div>
+              <div id="meeting-camera-options" role="group" aria-label="Camera background" hidden>
+                <div class="meeting-settings-heading" aria-hidden="true">Camera Background</div>
                 <button
-                  id="meeting-background-blur-option"
+                  id="meeting-background-option-none"
                   type="button"
                   class="meeting-menu-option clickable"
                   tabindex="-1"
-                  role="menuitemcheckbox"
+                  role="menuitemradio"
                   aria-checked="false"
-                  onclick="meetingRoomController.toggleBackgroundBlur()"
+                  onclick="meetingRoomController.selectCameraBackground('none')"
                 >
-                  <span id="meeting-background-blur-check" class="meeting-menu-check">&#10003;</span>
-                  <span>Background blur</span>
+                  <span class="meeting-menu-check">&#10003;</span>
+                  <span>none</span>
                 </button>
+                <button
+                  id="meeting-background-option-blur"
+                  type="button"
+                  class="meeting-menu-option clickable"
+                  tabindex="-1"
+                  role="menuitemradio"
+                  aria-checked="false"
+                  onclick="meetingRoomController.selectCameraBackground('blur')"
+                >
+                  <span class="meeting-menu-check">&#10003;</span>
+                  <span>blur</span>
+                </button>
+                <button
+                  id="meeting-background-option-image"
+                  type="button"
+                  class="meeting-menu-option clickable"
+                  tabindex="-1"
+                  role="menuitemradio"
+                  aria-checked="false"
+                  onclick="meetingRoomController.selectCameraBackground('image')"
+                  hidden
+                >
+                  <span class="meeting-menu-check">&#10003;</span>
+                  <span>image</span>
+                </button>
+                <button
+                  type="button"
+                  class="meeting-menu-option clickable"
+                  tabindex="-1"
+                  role="menuitem"
+                  onclick="meetingRoomController.chooseBackgroundImage()"
+                >
+                  <span class="meeting-menu-check"></span>
+                  <span>choose image…</span>
+                </button>
+                <input id="meeting-background-image-input" type="file" accept="image/*" hidden />
               </div>
             </div>
           </div>
@@ -876,15 +912,32 @@
           <div class="settings-section-content">
             <p class="settings-section-description">Camera settings are saved in this browser.</p>
             <div class="settings-grid">
-              <label for="camera-background-blur">Background blur</label>
-              <input
-                id="camera-background-blur"
-                type="checkbox"
-                aria-describedby="camera-background-blur-description"
-              />
-              <p id="camera-background-blur-description">
-                Blurs what is behind you in the camera picture that you see, record, and send to a meeting. A small
-                person-segmentation model runs on this device's graphics processor.
+              <label for="camera-background">Background</label>
+              <select id="camera-background" aria-describedby="camera-background-description">
+                <option value="none">None</option>
+                <option value="blur">Blur</option>
+                <option value="image">Image</option>
+              </select>
+              <p id="camera-background-description">
+                Blurs what is behind you in the camera picture that you see, record, and send to a meeting, or replaces
+                it with an image. A small person-segmentation model runs on this device's graphics processor.
+              </p>
+
+              <span>Image</span>
+              <div class="camera-background-image">
+                <img id="camera-background-image-preview" alt="Current background image" hidden />
+                <button
+                  id="camera-background-image-button"
+                  class="bordered clickable"
+                  type="button"
+                  aria-describedby="camera-background-image-description"
+                >
+                  Choose image…
+                </button>
+                <input id="camera-background-image-input" type="file" accept="image/*" hidden />
+              </div>
+              <p id="camera-background-image-description">
+                Fills the picture behind you, cropped rather than stretched. The image is kept in this browser.
               </p>
             </div>
           </div>

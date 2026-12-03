@@ -1,6 +1,13 @@
 import { isBackgroundBlurSupported } from '../backgroundblur/BackgroundBlur'
 import { MODEL_CACHE_INFO, getModelCacheUsage, unloadModelCache, type ModelCacheId } from '../ModelCache'
-import { cameraSettings, DEFAULT_CAMERA_SETTINGS, type CameraSettings } from './CameraSettings'
+import {
+  cameraBackgroundImage,
+  cameraSettings,
+  DEFAULT_CAMERA_SETTINGS,
+  storeChosenBackgroundImage,
+  type CameraBackground,
+  type CameraSettings,
+} from './CameraSettings'
 import { humanizeBytes } from './DiskUsage'
 import {
   DEFAULT_EDITING_SETTINGS,
@@ -36,10 +43,18 @@ export class SettingsController {
   private readonly minDbOutput = document.getElementById('spectrogram-min-db-value') as HTMLOutputElement
   private readonly cutModeSelect = document.getElementById('editing-cut-mode') as HTMLSelectElement
   private readonly otherTracksSelect = document.getElementById('editing-other-tracks') as HTMLSelectElement
-  private readonly backgroundBlurInput = document.getElementById('camera-background-blur') as HTMLInputElement
-  private readonly backgroundBlurDescription = document.getElementById(
-    'camera-background-blur-description',
+  private readonly backgroundSelect = document.getElementById('camera-background') as HTMLSelectElement
+  private readonly backgroundDescription = document.getElementById(
+    'camera-background-description',
   ) as HTMLParagraphElement
+  private readonly backgroundImageButton = document.getElementById(
+    'camera-background-image-button',
+  ) as HTMLButtonElement
+  private readonly backgroundImageInput = document.getElementById('camera-background-image-input') as HTMLInputElement
+  private readonly backgroundImagePreview = document.getElementById(
+    'camera-background-image-preview',
+  ) as HTMLImageElement
+  private backgroundImageUrl: string | null = null
   private readonly resetButton = document.getElementById('settings-reset-button') as HTMLButtonElement
   private readonly firstSectionSummary = this.dialog.querySelector('.settings-section-summary') as HTMLElement
   private readonly cloudBackupSection = document.getElementById('cloud-backup-settings') as HTMLDetailsElement
@@ -78,6 +93,8 @@ export class SettingsController {
     this.fftSizeSelect.addEventListener('change', () => this.updateDependentOptions())
     this.cutModeSelect.addEventListener('change', () => this.updateOtherTracksOptions())
     this.minDbInput.addEventListener('input', () => this.updateMinDbOutput())
+    this.backgroundImageButton.addEventListener('click', () => this.backgroundImageInput.click())
+    this.backgroundImageInput.addEventListener('change', () => void this.chooseBackgroundImage())
     this.resetButton.addEventListener('click', () => {
       spectrogramSettings.reset()
       editingSettings.reset()
@@ -95,7 +112,7 @@ export class SettingsController {
   /** Opens the dialog, with `section` expanded and scrolled to when given. */
   private open(section?: HTMLDetailsElement): void {
     this.setFormValues(spectrogramSettings.current, editingSettings.current, cameraSettings.current)
-    void this.disableUnsupportedBackgroundBlur()
+    void this.updateCameraBackgroundControls()
     if (this.menuDropdown.matches(':popover-open')) this.menuDropdown.hidePopover()
     this.dialog.showModal()
     if (section) {
@@ -124,7 +141,7 @@ export class SettingsController {
         otherTracks: this.otherTracksSelect.value,
       }),
     )
-    cameraSettings.set({ backgroundBlur: this.backgroundBlurInput.checked && !this.backgroundBlurInput.disabled })
+    cameraSettings.set({ background: this.backgroundSelect.value as CameraBackground })
     this.setFormValues(settings, editingSettings.current, cameraSettings.current)
     this.dialog.close()
   }
@@ -133,7 +150,7 @@ export class SettingsController {
     this.cutModeSelect.value = editing.rippleCut ? 'ripple' : 'leave'
     this.otherTracksSelect.value = editing.otherTracks
     this.updateOtherTracksOptions()
-    this.backgroundBlurInput.checked = camera.backgroundBlur
+    this.backgroundSelect.value = camera.background
     this.fftSizeSelect.value = String(settings.fftSize)
     this.hopSizeSelect.value = String(settings.hopSize)
     this.frequencyBandsSelect.value = String(settings.frequencyBands)
@@ -150,12 +167,28 @@ export class SettingsController {
     this.minDbInput.setAttribute('aria-valuetext', value)
   }
 
-  private async disableUnsupportedBackgroundBlur(): Promise<void> {
-    if (await isBackgroundBlurSupported()) return
-    this.backgroundBlurInput.checked = false
-    this.backgroundBlurInput.disabled = true
-    this.backgroundBlurDescription.textContent =
-      'Not available in this browser. Background blur needs Chrome, Edge, or Safari 18 or later.'
+  /** Previews the stored image, without which there is no Image background; disables it all where unsupported. */
+  private async updateCameraBackgroundControls(): Promise<void> {
+    const [supported, image] = await Promise.all([isBackgroundBlurSupported(), cameraBackgroundImage.get()])
+    if (this.backgroundImageUrl) URL.revokeObjectURL(this.backgroundImageUrl)
+    this.backgroundImageUrl = image && URL.createObjectURL(image)
+    if (this.backgroundImageUrl) this.backgroundImagePreview.src = this.backgroundImageUrl
+    else this.backgroundImagePreview.removeAttribute('src')
+    this.backgroundImagePreview.hidden = !image
+    this.backgroundSelect.querySelector<HTMLOptionElement>('option[value="image"]')!.disabled = !image
+    if (supported) return
+    this.backgroundSelect.value = 'none'
+    this.backgroundSelect.disabled = true
+    this.backgroundImageButton.disabled = true
+    this.backgroundDescription.textContent =
+      'Not available in this browser. Blurring or replacing the background needs Chrome, Edge, or Safari 18 or later.'
+  }
+
+  /** Stores the chosen image at once and selects it, which Apply then applies. */
+  private async chooseBackgroundImage(): Promise<void> {
+    if (!(await storeChosenBackgroundImage(this.backgroundImageInput))) return
+    await this.updateCameraBackgroundControls()
+    this.backgroundSelect.value = 'image'
   }
 
   /** Other tracks can only shift with a cut that closes its gap. */

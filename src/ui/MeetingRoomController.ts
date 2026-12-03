@@ -14,7 +14,12 @@ import { announce } from './LiveAnnouncer'
 import { HighQualityMediaSender } from '../remote/HighQualityMediaSender'
 import { HighQualityMediaReceiver } from '../remote/HighQualityMediaReceiver'
 import { isBackgroundBlurSupported } from '../backgroundblur/BackgroundBlur'
-import { cameraSettings } from './CameraSettings'
+import {
+  cameraBackgroundImage,
+  cameraSettings,
+  storeChosenBackgroundImage,
+  type CameraBackground,
+} from './CameraSettings'
 
 enum VideoLayout {
   SPOTLIGHT = 'spotlight',
@@ -234,12 +239,13 @@ export class MeetingRoomController {
   private readonly micButtonController: MediaStreamButtonController
   private readonly videoButtonController: MediaStreamButtonController
   private readonly logger = new Logger('MeetingRoomController')
-  /** The three-dots menu: the layout in a meeting, and the camera's background blur on both pages. */
+  /** The three-dots menu: the layout in a meeting, and the camera background on both pages. */
   private readonly options = document.getElementById('meeting-options') as HTMLDivElement
   private readonly optionsButton = document.getElementById('meeting-options-button') as HTMLButtonElement
   private readonly optionsMenu = document.getElementById('meeting-options-menu') as HTMLDivElement
   private readonly layoutOptions = document.getElementById('meeting-layout-options') as HTMLDivElement
   private readonly cameraOptions = document.getElementById('meeting-camera-options') as HTMLDivElement
+  private readonly backgroundImageInput = document.getElementById('meeting-background-image-input') as HTMLInputElement
   /** False until the asynchronous check says otherwise, which keeps the camera options hidden meanwhile. */
   private backgroundBlurSupported = false
 
@@ -381,8 +387,12 @@ export class MeetingRoomController {
     linkSelector.addEventListener('focusout', (event) => {
       if (!linkSelector.contains(event.relatedTarget as Node | null)) this.closeLinkMenu()
     })
-    cameraSettings.addChangeListener(() => this.updateBackgroundBlurOption())
-    this.updateBackgroundBlurOption()
+    cameraSettings.addChangeListener(() => void this.updateCameraBackgroundOptions())
+    cameraBackgroundImage.addChangeListener(() => void this.updateCameraBackgroundOptions())
+    void this.updateCameraBackgroundOptions()
+    this.backgroundImageInput.addEventListener('change', async () => {
+      if (await storeChosenBackgroundImage(this.backgroundImageInput)) cameraSettings.set({ background: 'image' })
+    })
     void isBackgroundBlurSupported().then((supported) => {
       this.backgroundBlurSupported = supported
       this.updateOptionsUi()
@@ -498,14 +508,21 @@ export class MeetingRoomController {
     this.applyVideoLayout()
   }
 
-  /** Takes effect at once, like Settings › Camera › Background blur, which shows the same setting. */
-  toggleBackgroundBlur() {
-    cameraSettings.set({ backgroundBlur: !cameraSettings.current.backgroundBlur })
+  /** Takes effect at once, like Settings › Camera › Background, which shows the same setting. */
+  selectCameraBackground(background: CameraBackground) {
+    cameraSettings.set({ background })
     this.closeOptionsMenu()
     this.optionsButton.focus()
   }
 
-  /** The menu items on this page: the layout applies only in a meeting, background blur only where supported. */
+  /** Opens the file picker; a chosen image is stored and shown behind the person. */
+  chooseBackgroundImage() {
+    this.closeOptionsMenu()
+    this.optionsButton.focus()
+    this.backgroundImageInput.click()
+  }
+
+  /** The menu items on this page: the layout applies only in a meeting, the camera background only where supported. */
   private visibleOptions(): HTMLButtonElement[] {
     return Array.from(this.optionsMenu.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]')).filter(
       (item) => !item.closest('[hidden]'),
@@ -520,10 +537,16 @@ export class MeetingRoomController {
     this.options.hidden = !connected && !this.backgroundBlurSupported
   }
 
-  private updateBackgroundBlurOption() {
-    const on = cameraSettings.current.backgroundBlur
-    document.getElementById('meeting-background-blur-option')!.setAttribute('aria-checked', on ? 'true' : 'false')
-    document.getElementById('meeting-background-blur-check')!.classList.toggle('selected', on)
+  /** Checks the current background; the image option appears once an image is stored. */
+  private async updateCameraBackgroundOptions() {
+    const image = await cameraBackgroundImage.get()
+    for (const background of ['none', 'blur', 'image'] as const) {
+      const option = document.getElementById(`meeting-background-option-${background}`)!
+      const selected = cameraSettings.current.background == background
+      option.setAttribute('aria-checked', selected ? 'true' : 'false')
+      option.querySelector('.meeting-menu-check')!.classList.toggle('selected', selected)
+    }
+    document.getElementById('meeting-background-option-image')!.hidden = !image
   }
 
   async copyMeetingLink() {

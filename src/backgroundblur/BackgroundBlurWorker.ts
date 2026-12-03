@@ -5,15 +5,15 @@ import modelUrl from './selfie_segmenter_landscape.tflite?url'
 
 /**
  * Chromium hands over its page-side track processor's frames and track generator's sink; Safari, which exposes the
- * standard API only in workers, hands over a clone of the camera track and gets the blurred track back.
+ * standard API only in workers, hands over a clone of the camera track and gets the blurred track back. An `image`
+ * replaces the background instead of blurring it.
  */
 export type BackgroundBlurRequest =
-  | {
-      readonly type: 'start'
-      readonly readable: ReadableStream<VideoFrame>
-      readonly writable: WritableStream<VideoFrame>
-    }
-  | { readonly type: 'start'; readonly track: MediaStreamTrack }
+  | ({ readonly type: 'start'; readonly image: Blob | null } & (
+      | { readonly readable: ReadableStream<VideoFrame>; readonly writable: WritableStream<VideoFrame> }
+      | { readonly track: MediaStreamTrack }
+    ))
+  | { readonly type: 'image'; readonly image: Blob | null }
   | { readonly type: 'stop' }
 
 /** `error` before `ready` means the blur never started; after it, that the blurred track no longer gets frames. */
@@ -35,22 +35,46 @@ const worker = self as unknown as DedicatedWorkerGlobalScope
 let stopped = false
 let source: MediaStreamTrack | null = null
 let reader: ReadableStreamDefaultReader<VideoFrame> | null = null
+let renderer: BackgroundBlurRenderer | null = null
+/** The image that should replace the background, and how often that changed, so a slower decode cannot win. */
+let image: Blob | null = null
+let imageChanges = 0
 
 worker.onmessage = ({ data }: MessageEvent<BackgroundBlurRequest>) => {
-  if (data.type == 'stop') {
-    stopped = true
-    source?.stop()
-    void reader?.cancel().catch(() => {})
-    return
-  }
-  run(data)
-    .catch((error: unknown) =>
-      respond({ type: 'error', message: error instanceof Error ? error.message : String(error) }),
-    )
-    .finally(() => {
+  switch (data.type) {
+    case 'stop':
+      stopped = true
       source?.stop()
-      worker.close()
-    })
+      void reader?.cancel().catch(() => {})
+      return
+    case 'image':
+      image = data.image
+      // Until the renderer exists, starting shows the latest image.
+      if (renderer) {
+        void showImage().catch((error: unknown) => console.error('Could not show the background image', error))
+      }
+      return
+    case 'start':
+      image = data.image
+      run(data)
+        .catch((error: unknown) =>
+          respond({ type: 'error', message: error instanceof Error ? error.message : String(error) }),
+        )
+        .finally(() => {
+          source?.stop()
+          worker.close()
+        })
+  }
+}
+
+async function showImage() {
+  const change = ++imageChanges
+  const bitmap = image && (await createImageBitmap(image))
+  try {
+    if (change == imageChanges) renderer?.setBackgroundImage(bitmap)
+  } finally {
+    bitmap?.close()
+  }
 }
 
 function respond(response: BackgroundBlurResponse, transfer: Transferable[] = []) {
@@ -63,8 +87,10 @@ async function run(request: StartRequest) {
   if (!response.ok) throw new Error(`The segmentation model could not be loaded (HTTP ${response.status})`)
   const model = new Uint8Array(await response.arrayBuffer())
   if (stopped) return
-  const renderer = new BackgroundBlurRenderer(new OffscreenCanvas(1, 1), model)
+  const blur = new BackgroundBlurRenderer(new OffscreenCanvas(1, 1), model)
+  renderer = blur
   try {
+    await showImage()
     // Drivers compile shaders on first use; doing that now keeps the first camera frame from arriving late.
     const blank = new VideoFrame(new Uint8Array(4 * 16 * 9), {
       format: 'RGBA',
@@ -73,7 +99,7 @@ async function run(request: StartRequest) {
       timestamp: 0,
     })
     try {
-      renderer.render(blank).close()
+      blur.render(blank).close()
     } finally {
       blank.close()
     }
@@ -96,7 +122,7 @@ async function run(request: StartRequest) {
       if (done) break
       let blurred: VideoFrame
       try {
-        blurred = renderer.render(frame)
+        blurred = blur.render(frame)
       } finally {
         frame.close()
       }
@@ -104,6 +130,7 @@ async function run(request: StartRequest) {
       await writer.write(blurred)
     }
   } finally {
-    renderer.dispose()
+    renderer = null
+    blur.dispose()
   }
 }

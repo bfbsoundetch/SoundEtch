@@ -3,22 +3,35 @@ import { expect, importFile, test, toneFile } from './fixtures'
 
 test.use({ permissions: ['microphone', 'camera'] })
 
-async function setBackgroundBlur(page: Page, on: boolean) {
+/** A single opaque red pixel. */
+const RED_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
+  'base64',
+)
+
+/** Sets Settings › Camera › Background, choosing `image` first when given. */
+async function setCameraBackground(page: Page, background: 'None' | 'Blur' | 'Image', image?: Buffer) {
   await page.getByRole('button', { name: 'Main menu' }).click()
   await page.locator('#menu-dropdown').getByRole('button', { name: 'Settings', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
-  const checkbox = dialog.getByRole('checkbox', { name: 'Background blur' })
-  if (!(await checkbox.isVisible())) await dialog.getByText('Camera', { exact: true }).click()
-  await checkbox.setChecked(on)
+  const select = dialog.getByLabel('Background', { exact: true })
+  if (!(await select.isVisible())) await dialog.getByText('Camera', { exact: true }).click()
+  if (image) {
+    const fileChooser = page.waitForEvent('filechooser')
+    await dialog.getByRole('button', { name: 'Choose image…' }).click()
+    await (await fileChooser).setFiles({ name: 'background.png', mimeType: 'image/png', buffer: image })
+    await expect(select).toHaveValue('image')
+  }
+  await select.selectOption({ label: background })
   await dialog.getByRole('button', { name: 'Apply' }).click()
   await expect(dialog).toBeHidden()
 }
 
 /**
- * Mean color change between neighboring pixels around the timestamp that Chromium's fake camera draws in its top-left
- * corner. The segmentation model takes none of that corner for a person, so blurring flattens it.
+ * The mean color, and the mean color change between neighboring pixels, around the timestamp that Chromium's fake
+ * camera draws in its top-left corner. The segmentation model takes none of that corner for a person.
  */
-function timestampDetail(picture: Locator): Promise<number> {
+function corner(picture: Locator): Promise<{ color: number[]; detail: number }> {
   return picture.evaluate(async (video: HTMLVideoElement) => {
     await new Promise((resolve) => video.requestVideoFrameCallback(resolve))
     const width = Math.round(video.videoWidth * 0.3)
@@ -26,27 +39,36 @@ function timestampDetail(picture: Locator): Promise<number> {
     const context = new OffscreenCanvas(width, height).getContext('2d')!
     context.drawImage(video, 0, 0)
     const { data } = context.getImageData(0, 0, width, height)
-    let sum = 0
-    for (let i = 4; i < data.length; i += 4) {
-      sum +=
-        Math.abs(data[i]! - data[i - 4]!) +
-        Math.abs(data[i + 1]! - data[i - 3]!) +
-        Math.abs(data[i + 2]! - data[i - 2]!)
+    const color = [0, 0, 0]
+    let detail = 0
+    for (let i = 0; i < data.length; i += 4) {
+      for (let channel = 0; channel < 3; channel++) {
+        color[channel]! += data[i + channel]! / (width * height)
+        if (i > 0) detail += Math.abs(data[i + channel]! - data[i + channel - 4]!) / (width * height)
+      }
     }
-    return sum / (width * height)
+    return { color, detail }
   })
 }
 
-test('background blur softens the camera picture until it is turned off', async ({ page }) => {
+test('the camera background is blurred or replaced by an image until set back to none', async ({ page }) => {
   // The top panel, which shows the camera's picture, is hidden on the welcome page.
   await importFile(page, toneFile)
-  await setBackgroundBlur(page, true)
+  await setCameraBackground(page, 'Blur')
   await page.getByRole('button', { name: 'Enable Camera' }).click()
   const picture = page.getByLabel('Microphone and camera picture')
   await expect(picture).toBeVisible()
-  const blurred = await timestampDetail(picture)
+  const blurred = (await corner(picture)).detail
 
-  // Applying the setting swaps the running camera's picture back to the sharp one.
-  await setBackgroundBlur(page, false)
-  await expect.poll(() => timestampDetail(picture)).toBeGreaterThan(4 * blurred + 1)
+  // Applying the setting changes the running camera's picture: here, the corner turns the image's red.
+  await setCameraBackground(page, 'Image', RED_PNG)
+  await expect
+    .poll(async () => {
+      const [red, green, blue] = (await corner(picture)).color
+      return red! > 200 && green! + blue! < 40
+    })
+    .toBe(true)
+
+  await setCameraBackground(page, 'None')
+  await expect.poll(async () => (await corner(picture)).detail).toBeGreaterThan(4 * blurred + 1)
 })

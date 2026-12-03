@@ -729,6 +729,19 @@ body.tooltips-dismissed :is(.tooltipped span, .slider-value) {
   justify-self: start;
 }
 
+.camera-background-image {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+#camera-background-image-preview {
+  width: 6rem;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border: 1px solid var(--color);
+}
+
 .settings-range-control {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 4.5rem;

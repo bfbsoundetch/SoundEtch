@@ -1,32 +1,38 @@
 import { startBackgroundBlur, type BackgroundBlur } from '../backgroundblur/BackgroundBlur'
-import { cameraSettings } from '../ui/CameraSettings'
+import { cameraBackgroundImage, cameraSettings } from '../ui/CameraSettings'
 import { NotificationsController } from '../ui/NotificationsController'
 
 /** Where a camera puts its picture: LocalMediaStreams' stream, whose listeners it notifies. */
 export interface LocalCameraHost {
   /** `next` takes `previous`'s place as the camera's picture; `previous` is null when the camera opens. */
   replaceTrack(previous: MediaStreamTrack | null, next: MediaStreamTrack): void
-  /** The camera ended on its own, because the device went away or its background blur failed. */
+  /** The camera ended on its own, because the device went away or its background effect failed. */
   ended(): void
 }
 
 /**
- * This machine's camera and, while Settings › Camera › Background blur is on, the worker that blurs its background.
- * The page gets the blurred track then, so it never sees the unblurred picture; changing the setting swaps the track.
+ * This machine's camera and, while Settings › Camera › Background blurs or replaces the background, the worker that
+ * does so. The page gets the processed track then, so it never sees what the setting hides. Switching between blur
+ * and image keeps the worker; turning the effect on or off swaps the track.
  */
 export class LocalCamera {
   private blur: BackgroundBlur | null = null
+  /** The image the worker shows in place of the background, null while it blurs. */
+  private image: Blob | null = null
   private closed = false
-  /** Serializes turning the blur on and off. */
-  private blurChange = Promise.resolve()
-  private removeSettingsListener = () => {}
+  /** Serializes background changes. */
+  private backgroundChange = Promise.resolve()
+  private removeListeners = () => {}
 
   private constructor(
     private readonly device: MediaStreamTrack,
     private readonly host: LocalCameraHost,
   ) {}
 
-  /** Opens the camera and hands its picture to `host`. When the blur cannot start, the camera stays off and this rejects. */
+  /**
+   * Opens the camera and hands its picture to `host`. When its background cannot be blurred or replaced as set, the
+   * camera stays off and this rejects.
+   */
   static async open(host: LocalCameraHost): Promise<LocalCamera> {
     if (!navigator.mediaDevices.getUserMedia) {
       throw Error('Device recording not supported by the browser.')
@@ -36,37 +42,42 @@ export class LocalCamera {
       video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
     })
     const camera = new LocalCamera(mediaStream.getVideoTracks()[0]!, host)
-    if (cameraSettings.current.backgroundBlur) {
+    const background = cameraSettings.current.background
+    if (background != 'none') {
       try {
-        camera.blur = await camera.startBlur()
+        const image = background == 'image' ? await cameraBackgroundImage.get() : null
+        camera.blur = await camera.startBlur(image)
+        camera.image = image
       } catch (error) {
-        // An unblurred picture would show what the blur was turned on to hide.
+        // An unprocessed picture would show what the setting is there to hide.
         camera.device.stop()
         const message =
-          `The camera stays off because background blur could not start (${errorMessage(error)}). ` +
-          'Turn background blur off in Settings › Camera to use the camera without it.'
+          `The camera stays off because its background could not be blurred or replaced (${errorMessage(error)}). ` +
+          'Set Settings › Camera › Background to None to use the camera without it.'
         NotificationsController.showErrorMessage(message)
         throw new Error(message)
       }
     }
     camera.device.onended = () => camera.end()
-    camera.removeSettingsListener = cameraSettings.addChangeListener(() => camera.updateBlur())
+    const update = () => camera.updateBackground()
+    const removers = [cameraSettings.addChangeListener(update), cameraBackgroundImage.addChangeListener(update)]
+    camera.removeListeners = () => removers.forEach((remove) => remove())
     host.replaceTrack(null, camera.track)
-    // The setting may have changed while the blur started.
-    camera.updateBlur()
+    // The setting or image may have changed while the worker started.
+    camera.updateBackground()
     return camera
   }
 
-  /** The picture the page uses: blurred while the blur is on, else the camera's own. */
+  /** The picture the page uses: processed while the background is blurred or replaced, else the camera's own. */
   get track(): MediaStreamTrack {
     return this.blur?.track ?? this.device
   }
 
-  /** Stops the camera and its blur. */
+  /** Stops the camera and its worker. */
   close(): void {
     if (this.closed) return
     this.closed = true
-    this.removeSettingsListener()
+    this.removeListeners()
     this.device.stop()
     this.blur?.stop()
   }
@@ -75,41 +86,53 @@ export class LocalCamera {
     if (!this.closed) this.host.ended()
   }
 
-  private startBlur(): Promise<BackgroundBlur> {
-    return startBackgroundBlur(this.device, (error) => {
+  /** A missing image blurs the background instead. */
+  private startBlur(image: Blob | null): Promise<BackgroundBlur> {
+    return startBackgroundBlur(this.device, image, (error) => {
       if (this.closed) return
       NotificationsController.showErrorMessage(
-        `Background blur stopped, so the camera was turned off: ${error.message}`,
+        `The camera was turned off because its background could no longer be blurred or replaced: ${error.message}`,
       )
       this.end()
     })
   }
 
-  private updateBlur() {
-    this.blurChange = this.blurChange
-      .then(() => this.applyBlur())
+  private updateBackground() {
+    this.backgroundChange = this.backgroundChange
+      .then(() => this.applyBackground())
       .catch((error: unknown) => {
-        NotificationsController.showErrorMessage(`Background blur: ${errorMessage(error)}`)
+        NotificationsController.showErrorMessage(`Camera background: ${errorMessage(error)}`)
       })
   }
 
-  /** Starts or stops the blur as the setting now says, swapping the page's track. */
-  private async applyBlur() {
-    const wanted = cameraSettings.current.backgroundBlur
-    if (this.closed || wanted == (this.blur !== null)) return
+  /** Applies the setting and image: a running worker switches between them, turning it on or off swaps the track. */
+  private async applyBackground() {
+    const background = cameraSettings.current.background
+    const image = background == 'image' ? await cameraBackgroundImage.get() : null
+    if (this.closed || (background == 'none' && !this.blur)) return
+    if (background != 'none' && this.blur) {
+      if (image !== this.image) {
+        this.image = image
+        this.blur.setImage(image)
+      }
+      return
+    }
     const previous = this.blur
     let next: BackgroundBlur | null = null
-    if (wanted) {
+    if (background != 'none') {
       try {
-        next = await this.startBlur()
+        next = await this.startBlur(image)
       } catch (error) {
-        NotificationsController.showErrorMessage(`Background blur could not start: ${errorMessage(error)}`)
+        NotificationsController.showErrorMessage(
+          `The camera background could not be blurred or replaced: ${errorMessage(error)}`,
+        )
         return
       }
       if (this.closed) return next.stop()
     }
     const previousTrack = this.track
     this.blur = next
+    this.image = image
     this.host.replaceTrack(previousTrack, this.track)
     previous?.stop()
   }
