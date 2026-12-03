@@ -1,4 +1,6 @@
+import { isBackgroundBlurSupported } from '../backgroundblur/BackgroundBlur'
 import { MODEL_CACHE_INFO, getModelCacheUsage, unloadModelCache, type ModelCacheId } from '../ModelCache'
+import { cameraSettings, DEFAULT_CAMERA_SETTINGS, type CameraSettings } from './CameraSettings'
 import { humanizeBytes } from './DiskUsage'
 import {
   DEFAULT_EDITING_SETTINGS,
@@ -34,6 +36,10 @@ export class SettingsController {
   private readonly minDbOutput = document.getElementById('spectrogram-min-db-value') as HTMLOutputElement
   private readonly cutModeSelect = document.getElementById('editing-cut-mode') as HTMLSelectElement
   private readonly otherTracksSelect = document.getElementById('editing-other-tracks') as HTMLSelectElement
+  private readonly backgroundBlurInput = document.getElementById('camera-background-blur') as HTMLInputElement
+  private readonly backgroundBlurDescription = document.getElementById(
+    'camera-background-blur-description',
+  ) as HTMLParagraphElement
   private readonly resetButton = document.getElementById('settings-reset-button') as HTMLButtonElement
   private readonly firstSectionSummary = this.dialog.querySelector('.settings-section-summary') as HTMLElement
   private readonly cloudBackupSection = document.getElementById('cloud-backup-settings') as HTMLDetailsElement
@@ -75,7 +81,8 @@ export class SettingsController {
     this.resetButton.addEventListener('click', () => {
       spectrogramSettings.reset()
       editingSettings.reset()
-      this.setFormValues(DEFAULT_SPECTROGRAM_SETTINGS, DEFAULT_EDITING_SETTINGS)
+      cameraSettings.reset()
+      this.setFormValues(DEFAULT_SPECTROGRAM_SETTINGS, DEFAULT_EDITING_SETTINGS, DEFAULT_CAMERA_SETTINGS)
       this.dialog.close()
     })
     for (const { id, label } of MODEL_CACHE_INFO) {
@@ -87,7 +94,8 @@ export class SettingsController {
 
   /** Opens the dialog, with `section` expanded and scrolled to when given. */
   private open(section?: HTMLDetailsElement): void {
-    this.setFormValues(spectrogramSettings.current, editingSettings.current)
+    this.setFormValues(spectrogramSettings.current, editingSettings.current, cameraSettings.current)
+    void this.disableUnsupportedBackgroundBlur()
     if (this.menuDropdown.matches(':popover-open')) this.menuDropdown.hidePopover()
     this.dialog.showModal()
     if (section) {
@@ -116,14 +124,16 @@ export class SettingsController {
         otherTracks: this.otherTracksSelect.value,
       }),
     )
-    this.setFormValues(settings, editingSettings.current)
+    cameraSettings.set({ backgroundBlur: this.backgroundBlurInput.checked && !this.backgroundBlurInput.disabled })
+    this.setFormValues(settings, editingSettings.current, cameraSettings.current)
     this.dialog.close()
   }
 
-  private setFormValues(settings: SpectrogramSettings, editing: EditingSettings): void {
+  private setFormValues(settings: SpectrogramSettings, editing: EditingSettings, camera: CameraSettings): void {
     this.cutModeSelect.value = editing.rippleCut ? 'ripple' : 'leave'
     this.otherTracksSelect.value = editing.otherTracks
     this.updateOtherTracksOptions()
+    this.backgroundBlurInput.checked = camera.backgroundBlur
     this.fftSizeSelect.value = String(settings.fftSize)
     this.hopSizeSelect.value = String(settings.hopSize)
     this.frequencyBandsSelect.value = String(settings.frequencyBands)
@@ -138,6 +148,14 @@ export class SettingsController {
     const value = `${this.minDbInput.value} dB`
     this.minDbOutput.value = value
     this.minDbInput.setAttribute('aria-valuetext', value)
+  }
+
+  private async disableUnsupportedBackgroundBlur(): Promise<void> {
+    if (await isBackgroundBlurSupported()) return
+    this.backgroundBlurInput.checked = false
+    this.backgroundBlurInput.disabled = true
+    this.backgroundBlurDescription.textContent =
+      'Not available in this browser. Background blur needs Chrome, Edge, or Safari 18 or later.'
   }
 
   /** Other tracks can only shift with a cut that closes its gap. */

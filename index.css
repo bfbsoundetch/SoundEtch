@@ -595,6 +595,11 @@ dialog.overlay::backdrop {
   pointer-events: auto;
 }
 
+/* An open menu sits where its button's tooltip would show, and the tooltip would take its clicks. */
+.tooltipped[aria-expanded='true'] span {
+  display: none;
+}
+
 input[type='range']:is(:hover, :focus-visible) + .slider-value,
 input[type='range']:is(:hover, :focus-visible) + .slider-output-container .slider-value {
   opacity: 1;
@@ -718,6 +723,10 @@ body.tooltips-dismissed :is(.tooltipped span, .slider-value) {
 .settings-grid :is(select, input:not([type='checkbox'])) {
   width: 100%;
   min-width: 0;
+}
+
+.settings-grid input[type='checkbox'] {
+  justify-self: start;
 }
 
 .settings-range-control {
@@ -860,10 +869,6 @@ body.tooltips-dismissed :is(.tooltipped span, .slider-value) {
 
 .cloud-connection-row > p {
   flex: 1;
-}
-
-#s3-settings-fields input[type='checkbox'] {
-  justify-self: start;
 }
 
 #s3-settings-fields > .s3-settings-help {
@@ -1364,7 +1369,7 @@ video {
   flex: 0 0 4rem;
 }
 
-#meeting-layout-selector {
+#meeting-options {
   flex: 0 0 4rem;
 }
 
@@ -1383,8 +1388,12 @@ video {
   display: flex;
 }
 
-#meeting-layout-menu {
+#meeting-options-menu {
   width: 100%;
+}
+
+#meeting-options-menu > :not([hidden]) + [role='group'] {
+  border-top: 1px solid var(--color);
 }
 
 #meeting-link-menu {
@@ -1412,7 +1421,7 @@ video {
   transform: none;
 }
 
-.meeting-layout-option {
+.meeting-menu-option {
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -1445,13 +1454,13 @@ video {
   overflow-wrap: anywhere;
 }
 
-.meeting-layout-check {
+.meeting-menu-check {
   width: 1rem;
   text-align: center;
   visibility: hidden;
 }
 
-.meeting-layout-check.selected {
+.meeting-menu-check.selected {
   visibility: visible;
 }
 

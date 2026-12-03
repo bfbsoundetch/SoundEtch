@@ -13,6 +13,8 @@ import { RecordButtonController } from './RecordButtonController'
 import { announce } from './LiveAnnouncer'
 import { HighQualityMediaSender } from '../remote/HighQualityMediaSender'
 import { HighQualityMediaReceiver } from '../remote/HighQualityMediaReceiver'
+import { isBackgroundBlurSupported } from '../backgroundblur/BackgroundBlur'
+import { cameraSettings } from './CameraSettings'
 
 enum VideoLayout {
   SPOTLIGHT = 'spotlight',
@@ -232,6 +234,14 @@ export class MeetingRoomController {
   private readonly micButtonController: MediaStreamButtonController
   private readonly videoButtonController: MediaStreamButtonController
   private readonly logger = new Logger('MeetingRoomController')
+  /** The three-dots menu: the layout in a meeting, and the camera's background blur on both pages. */
+  private readonly options = document.getElementById('meeting-options') as HTMLDivElement
+  private readonly optionsButton = document.getElementById('meeting-options-button') as HTMLButtonElement
+  private readonly optionsMenu = document.getElementById('meeting-options-menu') as HTMLDivElement
+  private readonly layoutOptions = document.getElementById('meeting-layout-options') as HTMLDivElement
+  private readonly cameraOptions = document.getElementById('meeting-camera-options') as HTMLDivElement
+  /** False until the asynchronous check says otherwise, which keeps the camera options hidden meanwhile. */
+  private backgroundBlurSupported = false
 
   private readonly selfVideoContainer = new VideoContainer(
     document.getElementById('self-meeting') as HTMLDivElement,
@@ -306,10 +316,9 @@ export class MeetingRoomController {
       this.selfVideoContainer.vidElement.play()
     }
     document.addEventListener('click', (event) => {
-      const layoutSelector = document.getElementById('meeting-layout-selector')
       const linkSelector = document.getElementById('meeting-link-selector')
-      if (!layoutSelector?.contains(event.target as Node)) {
-        this.closeLayoutMenu()
+      if (!this.options.contains(event.target as Node)) {
+        this.closeOptionsMenu()
       }
       if (!linkSelector?.contains(event.target as Node)) {
         this.closeLinkMenu()
@@ -324,41 +333,40 @@ export class MeetingRoomController {
       this.usernameErrorBubble.hide()
     })
 
-    const layoutMenu = document.getElementById('meeting-layout-menu')!
-    const settingsButton = document.getElementById('meeting-settings-button')!
-    const options = Array.from(layoutMenu.querySelectorAll<HTMLButtonElement>('.meeting-layout-option'))
-    layoutMenu.addEventListener('keydown', (event) => {
-      const current = options.indexOf(document.activeElement as HTMLButtonElement)
+    this.optionsMenu.addEventListener('keydown', (event) => {
+      const items = this.visibleOptions()
+      const current = items.indexOf(document.activeElement as HTMLButtonElement)
       let next: number | null = null
       switch (event.key) {
         case 'ArrowDown':
-          next = (current + 1) % options.length
+          next = (current + 1) % items.length
           break
         case 'ArrowUp':
-          next = (current - 1 + options.length) % options.length
+          next = (current - 1 + items.length) % items.length
           break
         case 'Home':
           next = 0
           break
         case 'End':
-          next = options.length - 1
+          next = items.length - 1
           break
         case 'Escape':
           event.preventDefault()
-          this.closeLayoutMenu()
-          settingsButton.focus()
+          this.closeOptionsMenu()
+          this.optionsButton.focus()
           return
       }
       if (next !== null) {
         event.preventDefault()
-        options[next]?.focus()
+        items[next]?.focus()
       }
     })
-    settingsButton.addEventListener('keydown', (event) => {
+    this.optionsButton.addEventListener('keydown', (event) => {
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
       event.preventDefault()
-      if (!layoutMenu.classList.contains('open')) this.toggleLayoutMenu()
-      options[event.key === 'ArrowDown' ? 0 : options.length - 1]?.focus()
+      if (!this.optionsMenu.classList.contains('open')) this.toggleOptionsMenu()
+      const items = this.visibleOptions()
+      items[event.key === 'ArrowDown' ? 0 : items.length - 1]?.focus()
     })
     document.getElementById('meeting-link-menu')!.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return
@@ -366,13 +374,18 @@ export class MeetingRoomController {
       this.closeLinkMenu()
       document.getElementById('open-meeting-link-button')!.focus()
     })
-    const layoutSelector = document.getElementById('meeting-layout-selector')!
-    layoutSelector.addEventListener('focusout', (event) => {
-      if (!layoutSelector.contains(event.relatedTarget as Node | null)) this.closeLayoutMenu()
+    this.options.addEventListener('focusout', (event) => {
+      if (!this.options.contains(event.relatedTarget as Node | null)) this.closeOptionsMenu()
     })
     const linkSelector = document.getElementById('meeting-link-selector')!
     linkSelector.addEventListener('focusout', (event) => {
       if (!linkSelector.contains(event.relatedTarget as Node | null)) this.closeLinkMenu()
+    })
+    cameraSettings.addChangeListener(() => this.updateBackgroundBlurOption())
+    this.updateBackgroundBlurOption()
+    void isBackgroundBlurSupported().then((supported) => {
+      this.backgroundBlurSupported = supported
+      this.updateOptionsUi()
     })
     // Closing the tab tears down connections without telling anyone, so the others would only notice once ICE times
     // out. Leaving explicitly removes us from their meeting right away.
@@ -446,27 +459,29 @@ export class MeetingRoomController {
     return this.remoteMediaClient?.amInRoom() ?? false
   }
 
-  toggleLayoutMenu() {
-    const layoutMenu = document.getElementById('meeting-layout-menu')!
-    const shouldOpen = !layoutMenu.classList.contains('open')
+  toggleOptionsMenu() {
+    const shouldOpen = !this.optionsMenu.classList.contains('open')
     this.closeLinkMenu()
-    layoutMenu.classList.toggle('open', shouldOpen)
-    const layoutButton = document.getElementById('meeting-settings-button')!
-    layoutButton.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false')
+    this.optionsMenu.classList.toggle('open', shouldOpen)
+    this.optionsButton.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false')
     if (shouldOpen) {
-      layoutMenu.querySelector<HTMLElement>('[aria-checked="true"]')?.focus()
+      const items = this.visibleOptions()
+      const selectedLayout = items.find(
+        (item) => item.getAttribute('role') == 'menuitemradio' && item.getAttribute('aria-checked') == 'true',
+      )
+      ;(selectedLayout ?? items[0])?.focus()
     }
   }
 
-  closeLayoutMenu() {
-    document.getElementById('meeting-layout-menu')!.classList.remove('open')
-    document.getElementById('meeting-settings-button')!.setAttribute('aria-expanded', 'false')
+  closeOptionsMenu() {
+    this.optionsMenu.classList.remove('open')
+    this.optionsButton.setAttribute('aria-expanded', 'false')
   }
 
   toggleLinkMenu() {
     const linkMenu = document.getElementById('meeting-link-menu')!
     const shouldOpen = !linkMenu.classList.contains('open')
-    this.closeLayoutMenu()
+    this.closeOptionsMenu()
     linkMenu.classList.toggle('open', shouldOpen)
     document.getElementById('open-meeting-link-button')!.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false')
   }
@@ -478,9 +493,37 @@ export class MeetingRoomController {
 
   selectVideoLayout(layout: VideoLayout) {
     this.videoLayout = layout
-    this.closeLayoutMenu()
-    document.getElementById('meeting-settings-button')!.focus()
+    this.closeOptionsMenu()
+    this.optionsButton.focus()
     this.applyVideoLayout()
+  }
+
+  /** Takes effect at once, like Settings › Camera › Background blur, which shows the same setting. */
+  toggleBackgroundBlur() {
+    cameraSettings.set({ backgroundBlur: !cameraSettings.current.backgroundBlur })
+    this.closeOptionsMenu()
+    this.optionsButton.focus()
+  }
+
+  /** The menu items on this page: the layout applies only in a meeting, background blur only where supported. */
+  private visibleOptions(): HTMLButtonElement[] {
+    return Array.from(this.optionsMenu.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]')).filter(
+      (item) => !item.closest('[hidden]'),
+    )
+  }
+
+  private updateOptionsUi() {
+    const connected = this.remoteMediaClient !== null
+    this.layoutOptions.hidden = !connected
+    this.cameraOptions.hidden = !this.backgroundBlurSupported
+    // Before joining, the menu holds only the camera options.
+    this.options.hidden = !connected && !this.backgroundBlurSupported
+  }
+
+  private updateBackgroundBlurOption() {
+    const on = cameraSettings.current.backgroundBlur
+    document.getElementById('meeting-background-blur-option')!.setAttribute('aria-checked', on ? 'true' : 'false')
+    document.getElementById('meeting-background-blur-check')!.classList.toggle('selected', on)
   }
 
   async copyMeetingLink() {
@@ -734,12 +777,13 @@ export class MeetingRoomController {
     const cameraButton = document.getElementById('meeting-camera-button')!
     cameraButton!.remove()
     meetingControlsDiv?.appendChild(cameraButton)
+    meetingControlsDiv?.appendChild(this.options)
     meetingControlsDiv!.style.display = 'flex'
     document.getElementById('meeting-room-setup')!.style.display = 'grid'
     document.getElementById('vids')!.style.width = '70vw'
     document.getElementById('vids')!.style.height = '70vh'
     this.videoLayout = VideoLayout.SOLO
-    this.closeLayoutMenu()
+    this.closeOptionsMenu()
     this.closeLinkMenu()
     this.firstContainer = this.selfVideoContainer
     this.selfVideoContainer.isActive = true
@@ -754,6 +798,7 @@ export class MeetingRoomController {
     this.applyVideoLayout()
     this.currentState = DISCONNECTED_STATE
     this.updateMeetingLinkUi()
+    this.updateOptionsUi()
     this.updateAdmissionUi(DISCONNECTED_STATE)
 
     const meetingParam = new URL(window.location.toString()).searchParams.get('meeting')
@@ -780,15 +825,17 @@ export class MeetingRoomController {
     const cameraButton = document.getElementById('meeting-camera-button')!
     cameraButton!.remove()
     meetingControlsDiv!.insertBefore(cameraButton, meetingLinkElement)
+    meetingControlsDiv!.appendChild(this.options)
     document.getElementById('meeting-device-setup-controls')!.style.display = 'none'
     document.getElementById('meeting-room-setup')!.style.display = 'none'
     document.getElementById('vids')!.style.width = '100%'
     document.getElementById('vids')!.style.height = '100%'
     this.videoLayout = VideoLayout.GRID
-    this.closeLayoutMenu()
+    this.closeOptionsMenu()
     this.closeLinkMenu()
     this.applyVideoLayout()
     this.updateMeetingLinkUi()
+    this.updateOptionsUi()
     announce(
       this.currentState.waitingForHost
         ? 'Asked to join the meeting. Waiting for the host to let you in.'

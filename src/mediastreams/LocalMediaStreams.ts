@@ -1,10 +1,13 @@
 import { NotificationsController } from '../ui/NotificationsController'
+import { LocalCamera } from './LocalCamera'
 
 type Listener = (added: boolean, track: MediaStreamTrack) => any
 
 export class LocalMediaStreams {
   private static avDeviceChangeListeners = new Array<Listener>()
   private static screenChangeListeners = new Array<Listener>()
+  private static camera: LocalCamera | null = null
+  private static cameraStart: Promise<MediaStream> | null = null
 
   static readonly localScreenMediaStream = new MediaStream()
   static readonly localAVDeviceMediaStream = new MediaStream()
@@ -43,26 +46,30 @@ export class LocalMediaStreams {
     return mediaStream
   }
 
-  static async startVideoDevice(): Promise<MediaStream> {
+  static startVideoDevice(): Promise<MediaStream> {
     if (LocalMediaStreams.localAVDeviceMediaStream.getVideoTracks().length > 0) {
-      return LocalMediaStreams.localAVDeviceMediaStream
+      return Promise.resolve(LocalMediaStreams.localAVDeviceMediaStream)
     }
-    if (!navigator.mediaDevices.getUserMedia) {
-      throw Error('Device recording not supported by the browser.')
-    }
-    const mediaStream = await navigator.mediaDevices.getUserMedia({
-      // Recordings keep this resolution; meeting connections scale it down as their bandwidth requires.
-      video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+    // Starting the background blur takes a moment; clicking again meanwhile must not open a second camera.
+    LocalMediaStreams.cameraStart ??= LocalCamera.open({
+      replaceTrack: (previous, next) => LocalMediaStreams.replaceVideoTrack(previous, next),
+      ended: () => LocalMediaStreams.endVideoDeviceStream(),
     })
-    mediaStream.getVideoTracks().forEach((track) => {
-      track.onended = (_) => {
-        LocalMediaStreams.localAVDeviceMediaStream.removeTrack(track)
-        LocalMediaStreams.updateAVDeviceListeners(false, track)
-      }
-      LocalMediaStreams.localAVDeviceMediaStream.addTrack(track)
-      LocalMediaStreams.updateAVDeviceListeners(true, track)
-    })
-    return mediaStream
+      .then((camera) => {
+        LocalMediaStreams.camera = camera
+        return LocalMediaStreams.localAVDeviceMediaStream
+      })
+      .finally(() => (LocalMediaStreams.cameraStart = null))
+    return LocalMediaStreams.cameraStart
+  }
+
+  private static replaceVideoTrack(previous: MediaStreamTrack | null, next: MediaStreamTrack) {
+    const stream = LocalMediaStreams.localAVDeviceMediaStream
+    if (previous) stream.removeTrack(previous)
+    stream.addTrack(next)
+    // Listeners already find the replacement in the stream, so a recording switches pictures without a black frame.
+    if (previous) LocalMediaStreams.updateAVDeviceListeners(false, previous)
+    LocalMediaStreams.updateAVDeviceListeners(true, next)
   }
 
   static async startCapturingTab(): Promise<MediaStream> {
@@ -101,6 +108,8 @@ export class LocalMediaStreams {
   }
 
   static endVideoDeviceStream() {
+    LocalMediaStreams.camera?.close()
+    LocalMediaStreams.camera = null
     LocalMediaStreams.localAVDeviceMediaStream.getVideoTracks().forEach((track) => {
       track.stop()
       LocalMediaStreams.localAVDeviceMediaStream.removeTrack(track)

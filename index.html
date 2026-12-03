@@ -662,59 +662,76 @@
               </div>
             </div>
           </div>
-          <div id="meeting-layout-selector" class="meeting-button clickable">
+          <div id="meeting-options" class="meeting-button clickable">
             <button
-              id="meeting-settings-button"
+              id="meeting-options-button"
               type="button"
               class="meeting-control-icon-button tooltipped clickable"
               aria-expanded="false"
               aria-haspopup="menu"
-              aria-controls="meeting-layout-menu"
-              onclick="meetingRoomController.toggleLayoutMenu()"
+              aria-controls="meeting-options-menu"
+              onclick="meetingRoomController.toggleOptionsMenu()"
             >
               <svg class="meeting-icon" viewBox="0 0 500 500" aria-hidden="true">
                 <use xlink:href="#three-dots" />
               </svg>
-              <span>Meeting layout</span>
+              <span>More options</span>
             </button>
-            <div id="meeting-layout-menu" class="meeting-controls-menu" role="menu" aria-label="Select layout">
-              <div class="meeting-settings-heading" aria-hidden="true">Select Layout</div>
-              <button
-                id="meeting-layout-option-grid"
-                type="button"
-                class="meeting-layout-option clickable"
-                tabindex="-1"
-                role="menuitemradio"
-                aria-checked="false"
-                onclick="meetingRoomController.selectVideoLayout('grid')"
-              >
-                <span id="meeting-layout-check-grid" class="meeting-layout-check">&#10003;<!--checkmark--></span>
-                <span>grid</span>
-              </button>
-              <button
-                id="meeting-layout-option-spotlight"
-                type="button"
-                class="meeting-layout-option clickable"
-                tabindex="-1"
-                role="menuitemradio"
-                aria-checked="false"
-                onclick="meetingRoomController.selectVideoLayout('spotlight')"
-              >
-                <span id="meeting-layout-check-spotlight" class="meeting-layout-check">&#10003;</span>
-                <span>spotlight</span>
-              </button>
-              <button
-                id="meeting-layout-option-solo"
-                type="button"
-                class="meeting-layout-option clickable"
-                tabindex="-1"
-                role="menuitemradio"
-                aria-checked="false"
-                onclick="meetingRoomController.selectVideoLayout('solo')"
-              >
-                <span id="meeting-layout-check-solo" class="meeting-layout-check">&#10003;</span>
-                <span>solo</span>
-              </button>
+            <div id="meeting-options-menu" class="meeting-controls-menu" role="menu" aria-label="More options">
+              <div id="meeting-layout-options" role="group" aria-label="Layout">
+                <div class="meeting-settings-heading" aria-hidden="true">Select Layout</div>
+                <button
+                  id="meeting-layout-option-grid"
+                  type="button"
+                  class="meeting-menu-option clickable"
+                  tabindex="-1"
+                  role="menuitemradio"
+                  aria-checked="false"
+                  onclick="meetingRoomController.selectVideoLayout('grid')"
+                >
+                  <span id="meeting-layout-check-grid" class="meeting-menu-check">&#10003;<!--checkmark--></span>
+                  <span>grid</span>
+                </button>
+                <button
+                  id="meeting-layout-option-spotlight"
+                  type="button"
+                  class="meeting-menu-option clickable"
+                  tabindex="-1"
+                  role="menuitemradio"
+                  aria-checked="false"
+                  onclick="meetingRoomController.selectVideoLayout('spotlight')"
+                >
+                  <span id="meeting-layout-check-spotlight" class="meeting-menu-check">&#10003;</span>
+                  <span>spotlight</span>
+                </button>
+                <button
+                  id="meeting-layout-option-solo"
+                  type="button"
+                  class="meeting-menu-option clickable"
+                  tabindex="-1"
+                  role="menuitemradio"
+                  aria-checked="false"
+                  onclick="meetingRoomController.selectVideoLayout('solo')"
+                >
+                  <span id="meeting-layout-check-solo" class="meeting-menu-check">&#10003;</span>
+                  <span>solo</span>
+                </button>
+              </div>
+              <div id="meeting-camera-options" role="group" aria-label="Camera" hidden>
+                <div class="meeting-settings-heading" aria-hidden="true">Camera</div>
+                <button
+                  id="meeting-background-blur-option"
+                  type="button"
+                  class="meeting-menu-option clickable"
+                  tabindex="-1"
+                  role="menuitemcheckbox"
+                  aria-checked="false"
+                  onclick="meetingRoomController.toggleBackgroundBlur()"
+                >
+                  <span id="meeting-background-blur-check" class="meeting-menu-check">&#10003;</span>
+                  <span>Background blur</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -851,6 +868,24 @@
                 <output id="spectrogram-min-db-value" for="spectrogram-min-db" aria-live="off">-96 dB</output>
               </div>
               <p id="spectrogram-min-db-description">Signals at or below this level use the background color.</p>
+            </div>
+          </div>
+        </details>
+        <details class="settings-section">
+          <summary class="settings-section-summary">Camera</summary>
+          <div class="settings-section-content">
+            <p class="settings-section-description">Camera settings are saved in this browser.</p>
+            <div class="settings-grid">
+              <label for="camera-background-blur">Background blur</label>
+              <input
+                id="camera-background-blur"
+                type="checkbox"
+                aria-describedby="camera-background-blur-description"
+              />
+              <p id="camera-background-blur-description">
+                Blurs what is behind you in the camera picture that you see, record, and send to a meeting. A small
+                person-segmentation model runs on this device's graphics processor.
+              </p>
             </div>
           </div>
         </details>
