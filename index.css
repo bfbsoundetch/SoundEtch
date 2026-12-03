@@ -1405,6 +1405,12 @@ video {
   width: 100%;
 }
 
+/* Buttons size to their content unless stretched as flex items, so each group stacks its items as a flex column. */
+#meeting-options-menu > [role='group'] {
+  display: flex;
+  flex-direction: column;
+}
+
 #meeting-options-menu > :not([hidden]) + [role='group'] {
   border-top: 1px solid var(--color);
 }
