@@ -287,10 +287,13 @@ export class VideoTrackRecorder {
       frame.displayHeight == size.height
     const config: VideoEncodingConfig = {
       codec,
-      quality: new Quality('high'),
+      // Neither a quantizer nor 'realtime': in Chrome on macOS, the first hardware encoder of a browser launch with
+      // either takes about 7 s to start and stops camera frame delivery meanwhile, freezing the start of the footage. A
+      // bitrate in 'quality' mode starts at once. An encoder that falls behind still drops frames rather than queueing
+      // them, because the pumps stop reading their source while it is busy.
+      quality: new Quality({ quality: 'high', preferBitrate: true }),
+      latencyMode: 'quality',
       keyFrameInterval: 2,
-      // Live sources must keep up; an overloaded encoder drops frames rather than falling behind.
-      latencyMode: 'realtime',
       // Guests' resolution changes with their connection; later frames are fitted into the first box.
       ...(unchanged
         ? { sizeChangeBehavior: 'contain' }
