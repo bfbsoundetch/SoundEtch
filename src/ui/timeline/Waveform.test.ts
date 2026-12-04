@@ -6,6 +6,8 @@ import { Track } from '../../project/Track'
 import { ClipViewController, Waveform } from './Waveform'
 
 vi.mock('../../project/SummaryGenerator', () => ({ SummaryGenerator: {} }))
+// Node has no AudioContext for EnhancedAudioContext to extend.
+vi.mock('../../audiocontext/EnhancedAudioContext', () => ({ EnhancedAudioContext: {} }))
 
 // Only the SVG group lifecycle matters here; waveform drawing and browser geometry are separate.
 class Group {

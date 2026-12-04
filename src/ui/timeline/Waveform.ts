@@ -33,6 +33,8 @@ import { VideoThumbnailRenderer } from '../../video/VideoThumbnailRenderer'
 import { VIDEO_LANE_HEIGHT } from '../../video/VideoThumbnailLayout'
 import type { VideoPlacement } from '../../video/VideoFrameResolver'
 import { SAMPLE_DETAIL_SAMPLES_PER_UNIT, waveformBins } from './WaveformBins'
+import { AudioControl, isRecordingState } from '../../audiocontext/AudioControl'
+import { hasVideoChannel } from '../../project/Video'
 
 let nextClipMenuId = 0
 
@@ -441,6 +443,9 @@ export class Waveform extends TrackListItemController {
     this.videoDrawFrame = requestAnimationFrame(() => {
       this.videoDrawFrame = 0
       if (!this.mediaOverlayVisible || this.videoLaneHeight === 0) return
+      const placements = this.getVideoPlacements()
+      // A recording's lane has no footage to draw yet.
+      if (placements.length === 0 && !this.videoRenderer) return
       this.videoRenderer ??= new VideoThumbnailRenderer(this.videoCanvas, (error) => {
         NotificationsController.showShortDurationMessage(`Video thumbnails: ${error.message}`)
       })
@@ -452,7 +457,7 @@ export class Waveform extends TrackListItemController {
         cssWidth: this.width,
         cssHeight: this.videoLaneHeight,
         dpr: window.devicePixelRatio || 1,
-        placements: this.getVideoPlacements(),
+        placements,
       })
     })
   }
@@ -468,6 +473,17 @@ export class Waveform extends TrackListItemController {
       if (controller.clipView.clip.videoSegments.length > 0) placements.push(controller.getVideoPlacement())
     }
     return placements
+  }
+
+  /** Whether a clip drawn on this track has video: footage, or a recording still saving it. */
+  private hasVideoLane(): boolean {
+    for (const clipView of this.track.clipViews) {
+      if (!this.transferredClipViews.has(clipView) && hasVideoChannel(clipView.clip)) return true
+    }
+    for (const controller of this.transientClipViewControllers) {
+      if (hasVideoChannel(controller.clipView.clip)) return true
+    }
+    return false
   }
 
   remove(): void {
@@ -516,7 +532,9 @@ export class Waveform extends TrackListItemController {
   }
 
   drawAudioData() {
-    this.drawAudioDataForCanvasXRange(this, this.getTopSvgElement(), 0, this.width)
+    // Recording sets and clears clips' video markers between full draws; a lane appearing or going needs one.
+    if (this.hasVideoLane() !== this.videoLaneHeight > 0) this.draw()
+    else this.drawAudioDataForCanvasXRange(this, this.getTopSvgElement(), 0, this.width)
   }
 
   /** Redraws just the transcript lanes, as a boundary drag does on every pointer move. */
@@ -536,8 +554,7 @@ export class Waveform extends TrackListItemController {
     for (const clipView of this.transferredClipViews) {
       if (!this.track.clipViews.includes(clipView)) this.transferredClipViews.delete(clipView)
     }
-    const placements = this.getVideoPlacements()
-    const videoLaneHeight = placements.length > 0 ? VIDEO_LANE_HEIGHT : 0
+    const videoLaneHeight = this.hasVideoLane() ? VIDEO_LANE_HEIGHT : 0
     const transcriptionLaneHeight = this.track.clipViews.some((clipView) => clipView.clip.transcription.length > 0)
       ? TRANSCRIPTION_LANE_HEIGHT
       : 0
@@ -839,6 +856,9 @@ export class ClipViewController extends TrackListItemController {
   readonly headerElement = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
   readonly headerTitleElement = document.createElementNS('http://www.w3.org/2000/svg', 'foreignObject')
   private readonly noAudioLabel = document.createElementNS('http://www.w3.org/2000/svg', 'text')
+  private readonly recordingVideoLabel = document.createElementNS('http://www.w3.org/2000/svg', 'text')
+  /** The video channel's accessible name; drawing rewrites it only when it changes. */
+  private videoLabel = ''
   readonly headerInfoElement = document.createElementNS('http://www.w3.org/2000/svg', 'foreignObject')
   readonly endCrossFadeHeaderElement = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
   readonly endCrossFadeHeaderTitleElement = document.createElementNS('http://www.w3.org/2000/svg', 'foreignObject')
@@ -880,6 +900,11 @@ export class ClipViewController extends TrackListItemController {
     this.noAudioLabel.setAttribute('text-anchor', 'middle')
     this.noAudioLabel.setAttribute('pointer-events', 'none')
     this.noAudioLabel.setAttribute('aria-hidden', 'true')
+    this.recordingVideoLabel.textContent = 'Recording video'
+    this.recordingVideoLabel.classList.add('clip-recording-video-label')
+    this.recordingVideoLabel.setAttribute('text-anchor', 'middle')
+    this.recordingVideoLabel.setAttribute('pointer-events', 'none')
+    this.recordingVideoLabel.setAttribute('aria-hidden', 'true')
     this.headerTitleElement.setAttribute('aria-hidden', 'true')
     this.endCrossFadeHeaderTitleElement.setAttribute('aria-hidden', 'true')
     this.headerTitleElement.classList.add('clip-view-header-title')
@@ -890,10 +915,6 @@ export class ClipViewController extends TrackListItemController {
     this.clipElementsGroup.appendChild(this.videoHitElement)
     this.videoHitElement.classList.add('video-lane-hit-rect')
     this.videoHitElement.setAttribute('role', 'img')
-    this.videoHitElement.setAttribute(
-      'aria-label',
-      `Video channel for ${clipView.clip.name}; ${clipView.clip.audioPresent ? 'linked to audio' : 'no audio'}`,
-    )
     this.videoHitElement.addEventListener('dblclick', (event) => {
       trackListController.selectClipView(clipView, this.waveform)
       event.stopPropagation()
@@ -983,6 +1004,7 @@ export class ClipViewController extends TrackListItemController {
     this.clipElementsGroup.appendChild(this.startCrossFadePathElement)
     this.clipElementsGroup.appendChild(this.endCrossFadePathElement)
     this.clipElementsGroup.appendChild(this.noAudioLabel)
+    this.clipElementsGroup.appendChild(this.recordingVideoLabel)
     this.transcriptionOverlay = new TranscriptionOverlayController(
       this.trackListController,
       this.clipView.clip,
@@ -1125,15 +1147,27 @@ export class ClipViewController extends TrackListItemController {
   }
 
   drawBoundingBox(startSample: number, endSample: number) {
-    const video = this.clipView.clip.videoSegments.length > 0
+    const clip = this.clipView.clip
+    const video = hasVideoChannel(clip)
+    // The marker also stays on footage left to recover after a failed save, which nothing is recording.
+    const recording = clip.videoRecordingInProgress && isRecordingState(AudioControl.getState())
     this.headerTitleDivElement.innerText = `${video ? 'Video · ' : ''}${this.clipView.clip.name}`
     this.infoButton.setAttribute('aria-label', `View info for ${video ? 'video clip ' : ''}${this.clipView.clip.name}`)
+    if (video) {
+      const videoLabel = `Video channel for ${clip.name}; ${recording ? 'recording, ' : ''}${clip.audioPresent ? 'linked to audio' : 'no audio'}`
+      if (videoLabel !== this.videoLabel) {
+        this.videoLabel = videoLabel
+        this.videoHitElement.setAttribute('aria-label', videoLabel)
+      }
+    }
     this.rectElement.y.baseVal.value = this.waveform.audioLaneTop
     this.spectrogramFallbackElement.y.baseVal.value = this.waveform.audioLaneTop
     this.spectrogramFallbackElement.style.display = this.clipView.clip.audioPresent ? '' : 'none'
     this.videoHitElement.y.baseVal.value = Waveform.HEADER_HEIGHT
     this.videoHitElement.height.baseVal.value = video ? this.waveform.videoLaneHeight : 0
     this.videoHitElement.style.display = video ? '' : 'none'
+    // Black until the recorded footage is saved.
+    this.videoHitElement.classList.toggle('video-lane-recording', clip.videoRecordingInProgress)
     this.rectElement.height.baseVal.value = this.waveformHeight
     this.leftHandle.y2.baseVal.value = this.waveform.transcriptionLaneTop
     this.rightHandle.y2.baseVal.value = this.waveform.transcriptionLaneTop
@@ -1161,6 +1195,15 @@ export class ClipViewController extends TrackListItemController {
     this.rightHandle.x2.baseVal.value = rightX
     this.videoHitElement.x.baseVal.value = leftX
     this.videoHitElement.width.baseVal.value = Math.max(0, rightX - leftX)
+    // Centered on the part of the recording in view, when the label fits there.
+    const videoVisibleStart = Math.max(0, leftX)
+    const videoVisibleEnd = Math.min(this.waveform.width, rightX)
+    const labeled = recording && videoVisibleEnd - videoVisibleStart > 8 * this.trackListController.rootFontSize
+    this.recordingVideoLabel.style.display = labeled ? '' : 'none'
+    if (labeled) {
+      this.recordingVideoLabel.setAttribute('x', `${(videoVisibleStart + videoVisibleEnd) / 2}`)
+      this.recordingVideoLabel.setAttribute('y', `${Waveform.HEADER_HEIGHT + this.waveform.videoLaneHeight / 2}`)
+    }
 
     // The clip's own audio, between the crossfades.
     const xStart = this.getPixelXForSample(this.startPosition + this.startCrossFadeDuration)

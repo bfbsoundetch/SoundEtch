@@ -2231,6 +2231,11 @@ video {
   pointer-events: all;
 }
 
+/* A recording's video channel stays black until its footage is saved. */
+.video-lane-hit-rect.video-lane-recording {
+  fill: #000;
+}
+
 .clip-no-audio-label {
   fill: var(--waveform-stroke);
   font:
@@ -2241,6 +2246,16 @@ video {
 
 .spectrogram-mode .clip-no-audio-label {
   fill: var(--color);
+}
+
+.clip-recording-video-label {
+  fill: #fff;
+  /* The inherited currentColor stroke would gray the thin glyphs. */
+  stroke: none;
+  font:
+    0.8125rem system-ui,
+    sans-serif;
+  dominant-baseline: central;
 }
 
 .spectrogram-scale {

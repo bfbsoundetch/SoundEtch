@@ -1,6 +1,7 @@
 import { AudioControl, AudioState, isRecordingState } from '../audiocontext/AudioControl'
 import type { Project } from '../project/Project'
 import type { Track } from '../project/Track'
+import { hasVideoChannel } from '../project/Video'
 import { resolveVideoFrame } from '../video/VideoFrameResolver'
 import { VideoPreview } from '../video/VideoPreview'
 import { TopPanelController } from './TopPanelController'
@@ -16,7 +17,7 @@ const SECTIONS: readonly TrackSection[] = ['effects', 'video', 'transcript']
 const SECTION_LABELS: Record<TrackSection, string> = { effects: 'Effects', video: 'Video', transcript: 'Transcript' }
 
 function hasVideo(track: Track): boolean {
-  return track.clipViews.some((view) => view.clip.videoSegments.length > 0)
+  return track.clipViews.some((view) => hasVideoChannel(view.clip))
 }
 
 /**

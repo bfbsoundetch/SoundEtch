@@ -103,7 +103,13 @@ export class VideoRecordingSession {
   private async addEntry(input: VideoInput, clip: Clip, track: Track) {
     // Lets the next load recover the footage if the tab closes before the recording finishes.
     clip.videoRecordingInProgress = true
-    await ProjectManager.saveClip(clip)
+    try {
+      await ProjectManager.saveClip(clip)
+    } catch (error) {
+      // Unsaved, the marker would only show a video recording that never started.
+      clip.videoRecordingInProgress = false
+      throw error
+    }
     const recorder = new VideoTrackRecorder({
       output: { kind: 'file', directory: this.project.directoryName, filename: recordedVideoFilename(clip) },
       sampleRate: this.project.sampleRate,

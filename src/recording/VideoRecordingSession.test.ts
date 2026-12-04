@@ -134,6 +134,7 @@ test('quota while saving the initial recovery marker stops the recording without
   await expect(session.add(input, clip, track)).rejects.toMatchObject({ name: 'QuotaExceededError' })
   expect(await finished).toEqual([])
   expect(context.state).toBe('closed')
+  expect(clip.videoRecordingInProgress).toBe(false)
   expect(onError).toHaveBeenCalledOnce()
   expect(mocks.attach).not.toHaveBeenCalled()
   expect(mocks.finish).not.toHaveBeenCalled()

@@ -1,5 +1,6 @@
 import { AudioControl } from '../../audiocontext/AudioControl'
 import { TimeUtils } from '../../global/TimeUtils'
+import { hasVideoChannel } from '../../project/Video'
 import { announce } from '../LiveAnnouncer'
 import { stepTimelinePosition } from './TimelineKeyboardSteps'
 import type { TrackListController } from './TrackListController'
@@ -60,7 +61,7 @@ export class TimelineKeyboardController {
       } else {
         const clip = waveform.clipViewAt(cursor)
         const clipLabel = clip
-          ? `in ${clip.clip.videoSegments.length > 0 ? 'video ' : ''}clip ${clip.clip.name}${clip.clip.audioPresent ? '' : ', no audio'}`
+          ? `in ${hasVideoChannel(clip.clip) ? 'video ' : ''}clip ${clip.clip.name}${clip.clip.audioPresent ? '' : ', no audio'}`
           : 'no clip'
         valueText = `${cursor == 0 ? 'Cursor at start' : `Cursor at ${this.spoken(cursor)}`}, ${clipLabel}`
       }
