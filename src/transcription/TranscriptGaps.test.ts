@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import type { TranscribedRange } from '../project/Transcription'
 import { SILERO_VAD_FRAME_SAMPLES as F } from './GraniteCtc'
 import { buildSilenceMask } from './GraniteTiming'
-import { findSilence, findUntranscribedSpeech, transcriptGapRanges } from './TranscriptGaps'
+import { findSilence, findSoundBetweenSilences, findUntranscribedSpeech, transcriptGapRanges } from './TranscriptGaps'
 
 /** Frame mask with `value` on frames [start, end) of each run. */
 function mask(frameCount: number, ...runs: Array<[start: number, end: number, value: number]>): Uint8Array {
@@ -95,4 +95,50 @@ test('the 250 ms before a word belongs to its onset, not to untranscribed sound'
   const words = [span(30, 40)]
   expect(findUntranscribedSpeech(words, mask(50, [10, 45, 3]), 50 * F)).toEqual([span(10, 22)])
   expect(findUntranscribedSpeech(words, mask(50, [15, 45, 3]), 50 * F)).toEqual([])
+})
+
+test('sound between two silences is untranscribed from 100 ms, trimmed to its energy', () => {
+  const silence = [span(0, 20), span(30, 60)]
+  // Silero alone over a quiet onset, then five frames of sound that Silero scores too low for speech.
+  expect(findSoundBetweenSilences(silence, [], mask(60, [20, 22, 1], [22, 27, 2]), 60 * F)).toEqual([span(22, 27)])
+  // Three frames (96 ms) are a click.
+  expect(findSoundBetweenSilences(silence, [], mask(60, [22, 25, 2]), 60 * F)).toEqual([])
+  // Silero lagging over quiet audio is not sound.
+  expect(findSoundBetweenSilences(silence, [], mask(60, [20, 30, 1]), 60 * F)).toEqual([])
+  // A word between the silences already explains it.
+  expect(findSoundBetweenSilences(silence, [span(23, 27)], mask(60, [22, 27, 2]), 60 * F)).toEqual([])
+})
+
+test('a hesitation between pauses is untranscribed even without VAD support', () => {
+  // "Ask." [pause] "um" [pause] "well" [pause] "Ask…": Silero scored the "um" and "well" too low for a speech
+  // region or VAD support, so only their energy marks them.
+  const speechMask = mask(180, [10, 20, 3], [40, 54, 2], [94, 99, 2], [150, 170, 3])
+  const silenceMask = mask(180, [20, 40, 1], [54, 94, 1], [99, 150, 1])
+  const selectedRange = { startSample: 1_000, endSample: 1_000 + 180 * F * 3 }
+  const toSource = (frame: number) => 1_000 + frame * F * 3
+  const words = [
+    { text: 'Ask.', startSample: toSource(10), endSample: toSource(20) },
+    { text: 'Ask', startSample: toSource(150), endSample: toSource(170) },
+  ]
+  const regions = [span(10, 20), span(150, 170)]
+
+  expect(transcriptGapRanges(words, speechMask, silenceMask, 180 * F, 48_000, selectedRange, regions)).toEqual([
+    { text: '', startSample: toSource(20), endSample: toSource(40), kind: 'silence' },
+    {
+      text: '',
+      startSample: toSource(40),
+      endSample: toSource(54),
+      speechStartSample: toSource(10),
+      kind: 'untranscribed',
+    },
+    { text: '', startSample: toSource(54), endSample: toSource(94), kind: 'silence' },
+    {
+      text: '',
+      startSample: toSource(94),
+      endSample: toSource(99),
+      speechStartSample: toSource(150),
+      kind: 'untranscribed',
+    },
+    { text: '', startSample: toSource(99), endSample: toSource(150), kind: 'silence' },
+  ])
 })

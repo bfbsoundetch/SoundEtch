@@ -280,12 +280,8 @@ async function processTranscription(command: TranscribeCommand): Promise<void> {
     )
     const { speechRegions, segments } = segmentSpeechFromVadProbabilities(vadProbabilities, audio.length)
     graniteLog(`${intervalLabel}: ${(audio.length / GRANITE_SAMPLE_RATE).toFixed(1)} s, ${segments.length} segments`)
-    const speechMask = buildSpeechSupportMask(
-      vadProbabilities,
-      segments,
-      energies,
-      GRANITE_VAD_SEGMENTATION_SETTINGS.negativeThreshold,
-    )
+    const { negativeThreshold } = GRANITE_VAD_SEGMENTATION_SETTINGS
+    const speechMask = buildSpeechSupportMask(vadProbabilities, segments, energies, negativeThreshold)
     const ranges = new Array<TranscribedRange>()
     const intervalSourceSamples = interval.endSample - interval.startSample
     postProgress(command.requestId, {
@@ -329,14 +325,19 @@ async function processTranscription(command: TranscribeCommand): Promise<void> {
         throw new Error('Granite produced overlapping word ranges')
       }
     }
-    const silenceMask = buildSilenceMask(
+    const silenceMask = buildSilenceMask(vadProbabilities, energies, negativeThreshold)
+    // Untranscribed sound can lie outside the VAD segments: a hesitation such as "um" or "well" between
+    // pauses is too short to start a speech region, but it is still sound that no word explains. Word timing
+    // keeps the segment-bounded mask.
+    const gapSpeechMask = buildSpeechSupportMask(
       vadProbabilities,
+      [{ startSample: 0, endSample: audio.length }],
       energies,
-      GRANITE_VAD_SEGMENTATION_SETTINGS.negativeThreshold,
+      negativeThreshold,
     )
     const gaps = transcriptGapRanges(
       ranges,
-      speechMask,
+      gapSpeechMask,
       silenceMask,
       audio.length,
       command.projectSampleRate,

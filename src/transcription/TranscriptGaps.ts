@@ -9,6 +9,8 @@ import { speechRegionStartSample } from './GraniteTiming'
 
 /** Untranscribed sound, and its longest run of VAD-supported frames, must each last this long. */
 const MIN_UNTRANSCRIBED_SAMPLES = 0.3 * GRANITE_SAMPLE_RATE
+/** Sound between two silences counts from this long; anything shorter is a click. */
+const MIN_SOUND_BETWEEN_SILENCES_SAMPLES = 0.1 * GRANITE_SAMPLE_RATE
 /** Shorter quiet stretches are ordinary pacing between words. */
 const MIN_SILENCE_SAMPLES = 0.5 * GRANITE_SAMPLE_RATE
 /** Sound this far before a word's start is its onset, not untranscribed speech. */
@@ -31,13 +33,13 @@ function fillFrames(frames: Uint8Array, span: IntervalSpan): void {
 }
 
 /**
- * Sound inside VAD segments that no word explains: hesitations, words Granite
- * dropped, or noise Silero takes for speech. Runs of speech-mask frames,
- * bridged over dropouts of up to two frames and kept clear of the 250 ms
- * before each word, are trimmed to their first and last energy-supported
- * frames, then need 300 ms overall with 300 ms of consecutive VAD support.
- * Silero stays above its threshold for a few hundred milliseconds after speech
- * stops, so without the trim its trailing frames would mark silence.
+ * Sound that no word explains: hesitations, words Granite dropped, or noise
+ * Silero takes for speech. Runs of speech-mask frames, bridged over dropouts
+ * of up to two frames and kept clear of the 250 ms before each word, are
+ * trimmed to their first and last energy-supported frames, then need 300 ms
+ * overall with 300 ms of consecutive VAD support. Silero stays above its
+ * threshold for a few hundred milliseconds after speech stops, so without the
+ * trim its trailing frames would mark silence.
  */
 export function findUntranscribedSpeech(
   words: readonly IntervalSpan[],
@@ -134,6 +136,43 @@ export function findSilence(
 }
 
 /**
+ * Sound between two consecutive silences that no word or untranscribed span
+ * explains, trimmed to its energy-supported frames: a hesitation such as "um"
+ * or "well" between pauses. Silero's score for such a sound depends on the
+ * audio before it, so it can be too low for VAD support; the silence on both
+ * sides already keeps it clear of the words.
+ */
+export function findSoundBetweenSilences(
+  silence: readonly IntervalSpan[],
+  occupied: readonly IntervalSpan[],
+  speechMask: Uint8Array,
+  audioSampleCount: number,
+): IntervalSpan[] {
+  const spans = new Array<IntervalSpan>()
+  for (let index = 1; index < silence.length; ++index) {
+    const gapStart = silence[index - 1].endSample
+    const gapEnd = silence[index].startSample
+    if (occupied.some((span) => span.startSample < gapEnd && span.endSample > gapStart)) {
+      continue
+    }
+    let frame = Math.floor(gapStart / SILERO_VAD_FRAME_SAMPLES)
+    let endFrame = Math.min(speechMask.length, Math.ceil(gapEnd / SILERO_VAD_FRAME_SAMPLES))
+    while (frame < endFrame && !(speechMask[frame] & 2)) {
+      ++frame
+    }
+    while (endFrame > frame && !(speechMask[endFrame - 1] & 2)) {
+      --endFrame
+    }
+    const startSample = frame * SILERO_VAD_FRAME_SAMPLES
+    const endSample = Math.min(audioSampleCount, endFrame * SILERO_VAD_FRAME_SAMPLES)
+    if (endSample - startSample >= MIN_SOUND_BETWEEN_SILENCES_SAMPLES) {
+      spans.push({ startSample, endSample })
+    }
+  }
+  return spans
+}
+
+/**
  * Silence and untranscribed-speech ranges, in clip source samples, around the
  * sorted words Granite recognized in one selected interval. Untranscribed
  * speech joins the paragraph of its nearest VAD region; silence belongs to none.
@@ -160,6 +199,9 @@ export function transcriptGapRanges(
   }))
   const untranscribed = findUntranscribedSpeech(wordSpans, speechMask, audioSampleCount)
   const silence = findSilence([...wordSpans, ...untranscribed], silenceMask, audioSampleCount)
+  untranscribed.push(
+    ...findSoundBetweenSilences(silence, [...wordSpans, ...untranscribed], speechMask, audioSampleCount),
+  )
 
   const ranges = new Array<TranscribedRange>()
   for (const span of untranscribed) {
