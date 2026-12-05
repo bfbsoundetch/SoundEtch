@@ -3,7 +3,12 @@ import { Clip } from '../../project/Clip'
 import { ClipView } from '../../project/ClipView'
 import { rippleDelete } from '../../project/TimelineEdit'
 import { Track } from '../../project/Track'
-import { getTrackTranscriptEntries, getTranscriptEntriesInRange, splitTranscriptParagraphs } from './TrackTranscript'
+import {
+  getTrackTranscriptEntries,
+  getTranscriptEntriesInRange,
+  splitTranscriptParagraphs,
+  transcriptDeleteRange,
+} from './TrackTranscript'
 
 function fixture() {
   const clip = new Clip('source', 1, 100)
@@ -131,4 +136,43 @@ test('ripple-deleted words sit at their seam inside their paragraph, and play no
       ['silence', 500, null],
     ],
   ])
+})
+
+test('a delete reaches into the silence beside it, but never past its middle or from silence itself', () => {
+  const clip = new Clip('source', 1, 1_000)
+  clip.transcription = [
+    { text: '', startSample: 0, endSample: 100, kind: 'silence' },
+    { text: 'one', startSample: 104, endSample: 150 },
+    { text: '', startSample: 150, endSample: 300, kind: 'silence' },
+    { text: 'two', startSample: 300, endSample: 400 },
+    { text: '', startSample: 400, endSample: 410, kind: 'silence' },
+    { text: 'three', startSample: 430, endSample: 460 },
+    { text: '', startSample: 460, endSample: 500, kind: 'untranscribed' },
+    { text: 'four', startSample: 500, endSample: 560 },
+    { text: '', startSample: 560, endSample: 1_000, kind: 'silence' },
+  ]
+  const track = new Track('track', 1)
+  track.clipViews.push(new ClipView(clip, 0, 0, 1_000))
+  const entries = getTrackTranscriptEntries(track, true)
+  const range = (...indices: number[]) =>
+    Object.values(
+      transcriptDeleteRange(
+        entries,
+        indices.map((index) => entries[index]),
+        10,
+      ),
+    )
+
+  expect(range(1)).toEqual([90, 160]) // across the sound between the silence and the word
+  expect(range(3)).toEqual([290, 405]) // the short silence after only to its middle
+  expect(range(5)).toEqual([430, 460]) // the silence before ends too far away; untranscribed sound after
+  expect(range(7)).toEqual([500, 570])
+  expect(range(2, 3)).toEqual([150, 405]) // a selection that starts with silence starts there
+  expect(range(1, 3)).toEqual([90, 405])
+
+  // Removed audio is no neighbor: deleting "two" after its silences were taken out reaches no further.
+  track.clipViews.splice(0, 1, ...rippleDelete(rippleDelete(track.clipViews, 400, 410, 0), 150, 300, 0))
+  const rippled = getTrackTranscriptEntries(track, true)
+  const two = rippled.find((entry) => entry.text === 'two')!
+  expect(Object.values(transcriptDeleteRange(rippled, [two], 10))).toEqual([150, 250])
 })

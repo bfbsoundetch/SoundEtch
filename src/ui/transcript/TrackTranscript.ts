@@ -167,3 +167,43 @@ export function getTranscriptEntriesInRange(
   if (startSample >= endSample) return []
   return entries.filter((entry) => entry.startSample < endSample && entry.endSample > startSample)
 }
+
+/** How far a transcript delete reaches into the silence beside it; see `transcriptDeleteRange`. */
+export const DELETE_REACH_INTO_SILENCE_MS = 120
+
+/**
+ * The timeline range a ripple delete of the `selected` playing entries takes out. Word and sound
+ * boundaries are estimates, and a word's quiet onset or tail often lies in the silence beside it. So
+ * each end that is not silence itself reaches `reach` samples into a silence ending or starting within
+ * `reach` of it, taking any sound in between too: the deleted word goes whole, and the join's
+ * crossfade fades silence. It never passes the middle of that silence.
+ */
+export function transcriptDeleteRange(
+  entries: readonly TrackTranscriptEntry[],
+  selected: readonly TrackTranscriptEntry[],
+  reach: number,
+): { startSample: number; endSample: number } {
+  let first = selected[0]
+  let last = selected[0]
+  for (const entry of selected) {
+    if (entry.startSample < first.startSample) first = entry
+    if (entry.endSample > last.endSample) last = entry
+  }
+  let startSample = first.startSample
+  let endSample = last.endSample
+  let before: TrackTranscriptEntry | undefined
+  let after: TrackTranscriptEntry | undefined
+  // Removed entries sit at their seam with no length, so they are nobody's neighbor.
+  for (const entry of entries) {
+    if (entry.startSample >= entry.endSample) continue
+    if (entry.endSample <= startSample && (!before || entry.endSample > before.endSample)) before = entry
+    if (entry.startSample >= endSample && (!after || entry.startSample < after.startSample)) after = entry
+  }
+  if (first.kind !== 'silence' && before?.kind === 'silence' && startSample - before.endSample <= reach) {
+    startSample = Math.max(before.endSample - reach, Math.floor((before.startSample + before.endSample) / 2))
+  }
+  if (last.kind !== 'silence' && after?.kind === 'silence' && after.startSample - endSample <= reach) {
+    endSample = Math.min(after.startSample + reach, Math.ceil((after.startSample + after.endSample) / 2))
+  }
+  return { startSample, endSample }
+}

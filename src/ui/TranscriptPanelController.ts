@@ -16,9 +16,11 @@ import { NotificationsController } from './NotificationsController'
 import type { TrackListController } from './timeline/TrackListController'
 import { formatTranscriptGap, formatTranscriptParagraph } from './transcript/TranscriptFormatting'
 import {
+  DELETE_REACH_INTO_SILENCE_MS,
   getTrackTranscriptEntries,
   getTranscriptEntriesInRange,
   splitTranscriptParagraphs,
+  transcriptDeleteRange,
   type TrackTranscriptEntry,
 } from './transcript/TrackTranscript'
 import { getTranscriptTextEdits } from './transcript/TranscriptTextEdit'
@@ -795,18 +797,21 @@ export class TranscriptPanelController {
   }
 
   private async deleteAudio(track: Track, atoms: Binding[], focus: boolean): Promise<void> {
-    let start = Infinity
-    let end = -Infinity
-    for (const { entry } of atoms) {
-      start = Math.min(start, entry.startSample)
-      end = Math.max(end, entry.endSample)
-    }
-    const sources = atoms.map(({ entry: { clipView, startSample, endSample } }) => ({
-      clip: clipView.clip,
-      startSample: clipView.offset + startSample - clipView.startPosition,
-      endSample: clipView.offset + endSample - clipView.startPosition,
-    }))
     const sampleRate = this.trackListController.sampleRate
+    const entries = this.bindings.map(({ entry }) => entry)
+    const { startSample: start, endSample: end } = transcriptDeleteRange(
+      entries,
+      atoms.map(({ entry }) => entry),
+      Math.round((sampleRate * DELETE_REACH_INTO_SILENCE_MS) / 1000),
+    )
+    // Everything the cut takes out, including the slices of silence beside the selection.
+    const sources = getTranscriptEntriesInRange(entries, start, end)
+      .filter(({ removed }) => !removed)
+      .map(({ clipView, startSample, endSample }) => ({
+        clip: clipView.clip,
+        startSample: clipView.offset + Math.max(start, startSample) - clipView.startPosition,
+        endSample: clipView.offset + Math.min(end, endSample) - clipView.startPosition,
+      }))
     // Other tracks follow the editing settings, so a conversation on separate tracks can stay in sync.
     const layouts = this.trackListController.planCut([track], start, end, true)
     if (!layouts) return
