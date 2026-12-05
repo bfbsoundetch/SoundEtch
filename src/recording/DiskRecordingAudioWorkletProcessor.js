@@ -27,7 +27,7 @@ class DiskRecordingAudioWorkletProcessor extends AudioWorkletProcessor {
         }
       }
     } else {
-      console.error('you have', inputs.length, 'inputs')
+      // Nothing is connected, as while a person's microphone is off: silence keeps the clip in time.
       this.copyBuffer.fill(0)
     }
     const pushed = this.dataRingBuffer.push(this.copyBuffer, this.copyBuffer.length)

@@ -107,25 +107,33 @@ export class Recorder {
     videoSession?.start()
     if (videoSession) writers.push(videoSession.settled)
     const unpairedVideoInputs = new Map(videoInputs.map((videoInput) => [videoInput.id, videoInput]))
+    // A camera records its person's microphone too, as silence while it is off, so it can be turned on mid-recording.
+    const audioSources = [
+      ...audioInputs.map((input) => ({ id: input.id, name: input.name, channelCount: input.channelCount, input })),
+      ...videoInputs
+        .filter((videoInput) => videoInput.camera && !audioInputs.some((input) => input.id == videoInput.id))
+        .map((videoInput) => ({ id: videoInput.id, name: videoInput.name, channelCount: 1, input: null })),
+    ]
+    const awaitedInputs = new Map<string, AudioWorkletNode>()
     const inputs = []
     const audioWorkletNodes = []
     let trackIndex = 0
-    for (const audioInput of audioInputs) {
+    for (const { id, name, channelCount, input } of audioSources) {
       const track = await ProjectManager.addClipWithTrack(
-        'Recording: ' + audioInput.name,
-        audioInput.channelCount,
+        'Recording: ' + name,
+        channelCount,
         0,
         AudioControl.startPosition,
         trackIndex++,
       )
       const clipView = track.clipViews[0]!
-      clipsByInputId.set(audioInput.id, clipView.clip)
+      clipsByInputId.set(id, clipView.clip)
       const ringBufferArray = RingBuffer.getStorageForCapacity(64 * 1024, Float32Array)
       const overrunSampleCount = new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)
       inputs.push({
         dirname: project.directoryName,
         ringBufferArray: ringBufferArray,
-        channelCount: audioInput.channelCount,
+        channelCount: channelCount,
         clip: cloneWithGetters(clipView.clip),
         overrunSampleCount: overrunSampleCount,
       })
@@ -134,20 +142,22 @@ export class Recorder {
       const recordingWorkletNode = new AudioWorkletNode(audioContext, 'DiskRecordingAudioWorkletProcessor', {
         processorOptions: {
           ringBufferArray: ringBufferArray,
-          channelCount: audioInput.channelCount,
+          channelCount: channelCount,
           overrunSampleCount: overrunSampleCount,
         },
       })
-      await audioInput.connect(recordingWorkletNode)
+      if (input) await input.connect(recordingWorkletNode)
+      else awaitedInputs.set(id, recordingWorkletNode)
       audioWorkletNodes.push(recordingWorkletNode)
       workerController.worker.addEventListener('message', clipView.clip.summary.getWorkerMessageListener())
 
-      const videoInput = unpairedVideoInputs.get(audioInput.id)
+      const videoInput = unpairedVideoInputs.get(id)
       if (videoInput) {
-        unpairedVideoInputs.delete(audioInput.id)
+        unpairedVideoInputs.delete(id)
         await videoSession!.add(videoInput, clipView.clip, track)
       }
     }
+    // Screens shared without audio: a share's audio is chosen when sharing starts.
     for (const videoInput of unpairedVideoInputs.values()) {
       const track = await ProjectManager.addClipWithTrack(
         'Recording: ' + videoInput.name,
@@ -174,8 +184,39 @@ export class Recorder {
     const audioWritten = workerController.start(JobType.RECORDER, inputs)
     Recorder.audioWriting = audioWritten
     writers.push(audioWritten)
+    Recorder.connectInputsWhenOn(audioContext, awaitedInputs)
     // Stop pressed while connecting: the context closed before setAudioWorkletNodes listened for it.
     if (audioContext.state == 'closed') workerController.worker.postMessage({ type: 'stop' })
+  }
+
+  /**
+   * Connects each awaited audio input to its clip's recording worklet once the input is on, as when a person turns on
+   * their microphone or a guest unmutes after the recording started; the worklet records silence until then. A
+   * connected input stays connected when it is turned off and on again.
+   */
+  private static connectInputsWhenOn(audioContext: AudioContext, awaited: Map<string, AudioWorkletNode>) {
+    if (awaited.size == 0) return
+    const connectInputsThatAreOn = () => {
+      if (audioContext.state != 'closed') {
+        for (const input of AudioInputs.gatherActiveAudioInputs()) {
+          const node = awaited.get(input.id)
+          if (!node) continue
+          awaited.delete(input.id)
+          void input.connect(node).catch((error: unknown) => {
+            NotificationsController.showErrorMessage(
+              `Could not start recording ${input.name}: ${error instanceof Error ? error.message : String(error)}`,
+            )
+          })
+        }
+      }
+      if (awaited.size == 0 || audioContext.state == 'closed') {
+        stopListening()
+        audioContext.removeEventListener('statechange', connectInputsThatAreOn)
+      }
+    }
+    const stopListening = AudioInputs.addListener(connectInputsThatAreOn)
+    audioContext.addEventListener('statechange', connectInputsThatAreOn)
+    connectInputsThatAreOn()
   }
 
   private static showRecordedVideo(tracks: Array<Track>) {

@@ -9,6 +9,8 @@ export interface VideoInput {
   readonly track: MediaStreamTrack
   /** Received over a meeting connection rather than captured on this machine. */
   readonly remote: boolean
+  /** A person's camera rather than a screen share: their microphone may come on after a recording starts. */
+  readonly camera: boolean
 }
 
 /** Live camera and screen-share video: local devices and what meeting guests send. */
@@ -36,24 +38,31 @@ export class VideoInputs {
 
   static gather(): Array<VideoInput> {
     const result = new Array<VideoInput>()
-    const add = (id: string, name: string, stream: MediaStream, remote: boolean) => {
+    const add = (id: string, name: string, stream: MediaStream, remote: boolean, camera: boolean) => {
       const track = stream.getVideoTracks().find((videoTrack) => videoTrack.readyState == 'live')
-      if (track) result.push({ id, name, track, remote })
+      if (track) result.push({ id, name, track, remote, camera })
     }
-    add(AudioInputs.localAVDevice.id, 'local camera', LocalMediaStreams.localAVDeviceMediaStream, false)
+    add(AudioInputs.localAVDevice.id, 'local camera', LocalMediaStreams.localAVDeviceMediaStream, false, true)
     add(
       AudioInputs.localScreenShare.id,
       AudioInputs.localScreenShare.name,
       LocalMediaStreams.localScreenMediaStream,
       false,
+      false,
     )
     const state = VideoInputs.remoteState
     if (state?.screenShare && state.screenShare != 'self') {
       const { peerId, username, mediaStream } = state.screenShare
-      add(AudioInputs.remoteScreenShareId(peerId), AudioInputs.remoteScreenShareName(username), mediaStream, true)
+      add(
+        AudioInputs.remoteScreenShareId(peerId),
+        AudioInputs.remoteScreenShareName(username),
+        mediaStream,
+        true,
+        false,
+      )
     }
     for (const member of state?.members ?? []) {
-      add(member.peerId, member.username, member.mediaStream, true)
+      add(member.peerId, member.username, member.mediaStream, true, true)
     }
     return result
   }

@@ -8,7 +8,7 @@ import { MediaStreamInput as MediaStreamInput } from './MediaStreamInput'
 const logger = new Logger('AudioInputs')
 
 export class AudioInputs {
-  private static listeners = new Array<() => any>()
+  private static readonly listeners = new Set<() => void>()
   static generators = new Array<AudioInput>()
   static localAVDevice: MediaStreamInput = new MediaStreamInput('local-mic', 'local microphone', false)
   static localScreenShare = new MediaStreamInput('local-screen', 'local screen', false)
@@ -49,8 +49,10 @@ export class AudioInputs {
     })
   }
 
-  static addListener(listener: () => any) {
-    AudioInputs.listeners.push(listener)
+  /** Calls `listener` whenever an input appears, disappears or changes its track; returns an unsubscriber. */
+  static addListener(listener: () => void): () => void {
+    AudioInputs.listeners.add(listener)
+    return () => AudioInputs.listeners.delete(listener)
   }
 
   private static notifyListeners() {
