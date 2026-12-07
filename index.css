@@ -378,6 +378,7 @@ dialog.overlay::backdrop {
 
 .clickable {
   position: relative;
+  user-select: none;
 }
 
 .clickable::after {
