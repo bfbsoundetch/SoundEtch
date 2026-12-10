@@ -1,11 +1,14 @@
 import { expect, test } from 'vitest'
 import { Clip } from '../../project/Clip'
 import { ClipView } from '../../project/ClipView'
-import { rippleDelete } from '../../project/TimelineEdit'
+import { planAudioRestore, planTimelineCut, rippleDelete, type TimelinePlan } from '../../project/TimelineEdit'
 import { Track } from '../../project/Track'
 import {
   getTrackTranscriptEntries,
   getTranscriptEntriesInRange,
+  isRemovedBy,
+  planTranscriptDelete,
+  planTranscriptRestore,
   splitTranscriptParagraphs,
   transcriptDeleteRange,
 } from './TrackTranscript'
@@ -175,4 +178,35 @@ test('a delete reaches into the silence beside it, but never past its middle or 
   const rippled = getTrackTranscriptEntries(track, true)
   const two = rippled.find((entry) => entry.text === 'two')!
   expect(Object.values(transcriptDeleteRange(rippled, [two], 10))).toEqual([150, 250])
+})
+
+test('deleting a word and restoring it keeps a track cut too in sync, and puts both back as they were', () => {
+  const clip = new Clip('voice', 1, 1_000)
+  clip.transcription = [
+    { text: 'one', startSample: 100, endSample: 300 },
+    { text: 'um', startSample: 300, endSample: 400 },
+    { text: 'two', startSample: 400, endSample: 600 },
+  ]
+  const voice = new Track('voice', 1)
+  const music = new Track('music', 1)
+  voice.clipViews.push(new ClipView(clip, 0, 0, 1_000))
+  music.clipViews.push(new ClipView(new Clip('music', 1, 1_000), 0, 0, 1_000))
+  const original = [[...voice.clipViews], [...music.clipViews]]
+  const apply = (plan: TimelinePlan<Track>) => {
+    if ('error' in plan) throw new Error(plan.error)
+    plan.layouts.forEach((clipViews, track) => track.clipViews.splice(0, track.clipViews.length, ...clipViews))
+  }
+
+  const entries = getTrackTranscriptEntries(voice, true)
+  const cut = planTranscriptDelete(entries, [entries[1]], 48_000)
+  expect([cut.startSample, cut.endSample]).toEqual([300, 400])
+  apply(planTimelineCut([voice, music], [voice], cut.startSample, cut.endSample, true, 'cut', 10))
+  expect(music.length).toBe(900)
+
+  const removed = getTrackTranscriptEntries(voice, true).filter((entry) => isRemovedBy(entry, cut))
+  expect(removed.map(({ text }) => text)).toEqual(['um'])
+  const { spans, restored } = planTranscriptRestore(removed)
+  expect(restored).toEqual([{ startSample: 300, endSample: 400 }])
+  apply(planAudioRestore([voice, music], voice, spans, 'cut', 10))
+  expect([voice.clipViews, music.clipViews]).toEqual(original)
 })

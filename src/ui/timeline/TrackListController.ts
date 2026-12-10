@@ -9,11 +9,11 @@ import { PointerStateManager } from '../PointerStateManager'
 import { ClipView, cloneClipViewWithNewStartPosition } from '../../project/ClipView'
 import {
   moveTimelineRange,
-  removeTimelineRange,
-  reopenRippleGap,
+  planAudioRestore,
+  planTimelineCut,
   rippleCrossfadeSamples,
-  rippleDelete,
-  shiftTimelineAfter,
+  type RemovedAudioSpan,
+  type TimelinePlan,
 } from '../../project/TimelineEdit'
 import { editingSettings } from '../EditingSettings'
 import { Clipboard } from '../Clipboard'
@@ -826,67 +826,46 @@ export class TrackListController {
 
   /**
    * The clip views of every track that changes when timeline samples [start, end) are cut from
-   * `cutTracks`, closing the gap when `closeGap`: other tracks stay, are cut the same way, or, when the
-   * gap closes, only have their later audio pulled back, as the editing settings say. Null, after
-   * telling the user, when a track that should only shift has audio across the end of the cut or in the way.
+   * `cutTracks`, closing the gap when `closeGap`, with the other tracks following the editing
+   * settings (see `planTimelineCut`). Null, after telling the user, when one cannot stay in sync.
    */
   planCut(cutTracks: readonly Track[], start: number, end: number, closeGap: boolean): Map<Track, ClipView[]> | null {
-    const otherTracks = editingSettings.current.otherTracks
-    const crossfade = rippleCrossfadeSamples(this.sampleRate)
-    const layouts = new Map<Track, ClipView[]>()
-    for (const { track } of this.waveforms) {
-      const action = cutTracks.includes(track) ? 'cut' : otherTracks
-      let clipViews: ClipView[] | null = track.clipViews
-      if (action == 'cut') {
-        clipViews = closeGap
-          ? rippleDelete(track.clipViews, start, end, crossfade)
-          : removeTimelineRange(track.clipViews, start, end)
-      } else if (action == 'shift' && closeGap) {
-        clipViews = shiftTimelineAfter(track.clipViews, end, start - end)
-        if (!clipViews) {
-          NotificationsController.showShortDurationMessage(
-            `Cannot cut here: ${track.name} has audio across the end of the cut or in the way, so it can only stay in sync if it is cut too.`,
-          )
-          return null
-        }
-      }
-      if (!this.clipViewArraysEqual(track.clipViews, clipViews)) {
-        layouts.set(track, clipViews)
-      }
-    }
-    return layouts
+    return this.layoutsOrNotify(
+      planTimelineCut(
+        this.waveforms.map(({ track }) => track),
+        cutTracks,
+        start,
+        end,
+        closeGap,
+        editingSettings.current.otherTracks,
+        rippleCrossfadeSamples(this.sampleRate),
+      ),
+    )
   }
 
   /**
-   * Adds to `layouts` what putting `length` samples back at the ripple seam `at` on `track` does to the
-   * other tracks, as the editing settings say: tracks cut too take back their own audio removed there,
-   * from `offset` samples into it, or reopen the gap where they removed none, and tracks that only
-   * shift push their audio from `at` on later. False, after telling the user, when one cannot stay in sync.
+   * The clip views of every track that changes when `spans` of `track`'s removed audio play again,
+   * with the other tracks following the editing settings (see `planAudioRestore`). Null, after
+   * telling the user, when one cannot stay in sync.
    */
-  planGapReopen(track: Track, at: number, offset: number, length: number, layouts: Map<Track, ClipView[]>): boolean {
-    const otherTracks = editingSettings.current.otherTracks
-    if (otherTracks == 'stay') {
-      return true
+  planRestore(track: Track, spans: readonly RemovedAudioSpan[]): Map<Track, ClipView[]> | null {
+    return this.layoutsOrNotify(
+      planAudioRestore(
+        this.waveforms.map(({ track }) => track),
+        track,
+        spans,
+        editingSettings.current.otherTracks,
+        rippleCrossfadeSamples(this.sampleRate),
+      ),
+    )
+  }
+
+  private layoutsOrNotify(plan: TimelinePlan<Track>): Map<Track, ClipView[]> | null {
+    if ('error' in plan) {
+      NotificationsController.showShortDurationMessage(plan.error)
+      return null
     }
-    const crossfade = rippleCrossfadeSamples(this.sampleRate)
-    for (const { track: other } of this.waveforms) {
-      if (other === track) continue
-      const current = layouts.get(other) ?? other.clipViews
-      const clipViews =
-        otherTracks == 'cut'
-          ? reopenRippleGap(current, at, offset, length, crossfade)
-          : shiftTimelineAfter(current, at, length)
-      if (!clipViews) {
-        NotificationsController.showShortDurationMessage(
-          `Cannot restore here: ${other.name} has audio across this point that it cannot take back in sync. Undo can still restore it.`,
-        )
-        return false
-      }
-      if (!this.clipViewArraysEqual(other.clipViews, clipViews)) {
-        layouts.set(other, clipViews)
-      }
-    }
-    return true
+    return plan.layouts
   }
 
   /** Gives each track in `layouts` its new clip views, as one undoable edit. */
@@ -1255,10 +1234,6 @@ export class TrackListController {
       return !['button', 'checkbox', 'radio', 'range', 'reset', 'submit'].includes(target.type)
     }
     return false
-  }
-
-  private clipViewArraysEqual(a: ClipView[], b: ClipView[]) {
-    return a.length == b.length && a.every((clipView, index) => clipView == b[index])
   }
 
   /** Centers the timeline view on this sample position. */

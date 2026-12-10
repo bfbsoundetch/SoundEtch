@@ -2,7 +2,6 @@ import { AudioControl, AudioState } from '../audiocontext/AudioControl'
 import { TimeUtils } from '../global/TimeUtils'
 import type { SelectedRegion } from '../playback/Player'
 import type { ClipView } from '../project/ClipView'
-import { restoreRemovedAudio, rippleCrossfadeSamples, type RemovedAudio } from '../project/TimelineEdit'
 import type { Track } from '../project/Track'
 import { transcriptWordSeparator, type TranscribedRange } from '../project/Transcription'
 import {
@@ -16,11 +15,12 @@ import { NotificationsController } from './NotificationsController'
 import type { TrackListController } from './timeline/TrackListController'
 import { formatTranscriptGap, formatTranscriptParagraph } from './transcript/TranscriptFormatting'
 import {
-  DELETE_REACH_INTO_SILENCE_MS,
   getTrackTranscriptEntries,
   getTranscriptEntriesInRange,
+  isRemovedBy,
+  planTranscriptDelete,
+  planTranscriptRestore,
   splitTranscriptParagraphs,
-  transcriptDeleteRange,
   type TrackTranscriptEntry,
 } from './transcript/TrackTranscript'
 import { getTranscriptTextEdits } from './transcript/TranscriptTextEdit'
@@ -798,20 +798,12 @@ export class TranscriptPanelController {
 
   private async deleteAudio(track: Track, atoms: Binding[], focus: boolean): Promise<void> {
     const sampleRate = this.trackListController.sampleRate
-    const entries = this.bindings.map(({ entry }) => entry)
-    const { startSample: start, endSample: end } = transcriptDeleteRange(
-      entries,
+    const cut = planTranscriptDelete(
+      this.bindings.map(({ entry }) => entry),
       atoms.map(({ entry }) => entry),
-      Math.round((sampleRate * DELETE_REACH_INTO_SILENCE_MS) / 1000),
+      sampleRate,
     )
-    // Everything the cut takes out, including the slices of silence beside the selection.
-    const sources = getTranscriptEntriesInRange(entries, start, end)
-      .filter(({ removed }) => !removed)
-      .map(({ clipView, startSample, endSample }) => ({
-        clip: clipView.clip,
-        startSample: clipView.offset + Math.max(start, startSample) - clipView.startPosition,
-        endSample: clipView.offset + Math.min(end, endSample) - clipView.startPosition,
-      }))
+    const { startSample: start, endSample: end } = cut
     // Other tracks follow the editing settings, so a conversation on separate tracks can stay in sync.
     const layouts = this.trackListController.planCut([track], start, end, true)
     if (!layouts) return
@@ -826,66 +818,22 @@ export class TranscriptPanelController {
     if (this.activeTrack !== track) return
     // Selecting what was just taken out lets Backspace put it straight back.
     this.selectAtoms(
-      this.bindings.filter(({ entry: { clipView, startSample, removed } }) => {
-        return (
-          !!removed &&
-          startSample === start &&
-          sources.some(
-            (source) =>
-              source.clip === clipView.clip &&
-              removed.sourceStartSample < source.endSample &&
-              removed.sourceEndSample > source.startSample,
-          )
-        )
-      }),
+      this.bindings.filter(({ entry }) => isRemovedBy(entry, cut)),
       focus,
     )
     this.reveal(start)
   }
 
   private async restoreAudio(track: Track, atoms: Binding[], focus: boolean): Promise<void> {
-    // One span per seam, from the first to the last selected atom removed there.
-    const spans = new Map<RemovedAudio, { sourceStartSample: number; sourceEndSample: number }>()
-    for (const { entry } of atoms) {
-      const removed = entry.removed
-      if (!removed) continue
-      const span = spans.get(removed.audio)
-      if (span) {
-        span.sourceStartSample = Math.min(span.sourceStartSample, removed.sourceStartSample)
-        span.sourceEndSample = Math.max(span.sourceEndSample, removed.sourceEndSample)
-      } else {
-        spans.set(removed.audio, {
-          sourceStartSample: removed.sourceStartSample,
-          sourceEndSample: removed.sourceEndSample,
-        })
-      }
-    }
-    const ordered = [...spans].sort(([a], [b]) => a.index - b.index)
-    const sampleRate = this.trackListController.sampleRate
-    const crossfade = rippleCrossfadeSamples(sampleRate)
-    const layouts = new Map<Track, ClipView[]>()
-    let clipViews = track.clipViews
-    // Later seams first, so each earlier seam keeps its position and placement indices.
-    for (let index = ordered.length - 1; index >= 0; --index) {
-      const [audio, span] = ordered[index]
-      const length = span.sourceEndSample - span.sourceStartSample
-      clipViews = restoreRemovedAudio(clipViews, audio, span.sourceStartSample, span.sourceEndSample, crossfade)
-      const offset = span.sourceStartSample - audio.sourceStartSample
-      if (!this.trackListController.planGapReopen(track, audio.seamSample, offset, length, layouts)) return
-    }
-    layouts.set(track, clipViews)
-    // Each restore pushes the later seams back by what it put back.
-    let pushed = 0
-    const restored = ordered.map(([audio, span]) => {
-      const startSample = audio.seamSample + pushed
-      pushed += span.sourceEndSample - span.sourceStartSample
-      return { startSample, endSample: audio.seamSample + pushed }
-    })
+    const { spans, restored } = planTranscriptRestore(atoms.map(({ entry }) => entry))
+    const layouts = this.trackListController.planRestore(track, spans)
+    if (!layouts) return
     this.trackListController.clearSelection()
     await this.trackListController.executeLayouts(layouts, 'restore audio')
+    const length = restored.reduce((sum, range) => sum + range.endSample - range.startSample, 0)
     const others = layouts.size - 1
     announce(
-      `Restored ${TimeUtils.toSpokenString((pushed * 1000) / sampleRate)} of audio` +
+      `Restored ${TimeUtils.toSpokenString((length * 1000) / this.trackListController.sampleRate)} of audio` +
         (others == 0 ? '' : `, also on ${others} other ${others == 1 ? 'track' : 'tracks'}`),
     )
     if (this.activeTrack !== track) return

@@ -4,6 +4,15 @@ import type { Track } from './Track'
 /** A track as a timeline edit sees it. */
 type TrackLayout = Pick<Track, 'clipViews' | 'getChannelCount'>
 
+/** A track as an edit across the track list sees it: a plan names the track it cannot keep in sync. */
+type NamedTrackLayout = Pick<Track, 'clipViews' | 'name'>
+
+/** What a timeline cut does to tracks outside the selection. */
+export type OtherTracksOnCut = 'stay' | 'cut' | 'shift'
+
+/** The clip views each changed track gets, or why the edit cannot keep every track in sync. */
+export type TimelinePlan<T> = { readonly layouts: Map<T, ClipView[]> } | { readonly error: string }
+
 /** Length of the crossfade a ripple edit puts over each join it makes. */
 export const RIPPLE_CROSSFADE_MS = 30
 
@@ -18,6 +27,13 @@ export interface RemovedAudio {
   readonly index: number
   /** Timeline sample of the seam. */
   readonly seamSample: number
+  readonly sourceStartSample: number
+  readonly sourceEndSample: number
+}
+
+/** Part of the clip source removed at one seam, to play again there. */
+export interface RemovedAudioSpan {
+  readonly audio: RemovedAudio
   readonly sourceStartSample: number
   readonly sourceEndSample: number
 }
@@ -311,6 +327,88 @@ export function reopenRippleGap(
     return null
   }
   return restoreRemovedAudio(clipViews, removed, start, start + length, crossfade)
+}
+
+/**
+ * The clip views of every track in `tracks` that changes when timeline samples [start, end) are cut
+ * from `cutTracks`, closing the gap when `closeGap`: other tracks stay, are cut the same way, or, when
+ * the gap closes, only have their later audio pulled back, as `otherTracks` says. An error when a
+ * track that should only shift has audio across the end of the cut or in the way.
+ */
+export function planTimelineCut<T extends NamedTrackLayout>(
+  tracks: readonly T[],
+  cutTracks: readonly T[],
+  start: number,
+  end: number,
+  closeGap: boolean,
+  otherTracks: OtherTracksOnCut,
+  crossfade: number,
+): TimelinePlan<T> {
+  const layouts = new Map<T, ClipView[]>()
+  for (const track of tracks) {
+    const action = cutTracks.includes(track) ? 'cut' : otherTracks
+    let clipViews: ClipView[] | null = track.clipViews
+    if (action == 'cut') {
+      clipViews = closeGap
+        ? rippleDelete(track.clipViews, start, end, crossfade)
+        : removeTimelineRange(track.clipViews, start, end)
+    } else if (action == 'shift' && closeGap) {
+      clipViews = shiftTimelineAfter(track.clipViews, end, start - end)
+      if (!clipViews) {
+        return {
+          error: `Cannot cut here: ${track.name} has audio across the end of the cut or in the way, so it can only stay in sync if it is cut too.`,
+        }
+      }
+    }
+    if (clipViews.length != track.clipViews.length || clipViews.some((clipView, i) => clipView != track.clipViews[i])) {
+      layouts.set(track, clipViews)
+    }
+  }
+  return { layouts }
+}
+
+/**
+ * The clip views of every track in `tracks` that changes when `spans` of `track`'s removed audio, at
+ * most one per seam and sorted by seam, play again, each pushing the audio after its seam back by its
+ * length. Other tracks follow `otherTracks`: tracks cut too take back their own audio removed at the
+ * same seam, the same part of it as `track`, or reopen the gap where they removed none, and tracks
+ * that only shift push their audio from the seam on later. An error when one cannot stay in sync.
+ */
+export function planAudioRestore<T extends NamedTrackLayout>(
+  tracks: readonly T[],
+  track: T,
+  spans: readonly RemovedAudioSpan[],
+  otherTracks: OtherTracksOnCut,
+  crossfade: number,
+): TimelinePlan<T> {
+  const layouts = new Map<T, ClipView[]>()
+  let clipViews = track.clipViews
+  // Later seams first, so each earlier seam keeps its position and placement indices.
+  for (let index = spans.length - 1; index >= 0; --index) {
+    const { audio, sourceStartSample, sourceEndSample } = spans[index]
+    const length = sourceEndSample - sourceStartSample
+    clipViews = restoreRemovedAudio(clipViews, audio, sourceStartSample, sourceEndSample, crossfade)
+    if (otherTracks == 'stay') continue
+    const offset = sourceStartSample - audio.sourceStartSample
+    for (const other of tracks) {
+      if (other === track) continue
+      const current = layouts.get(other) ?? other.clipViews
+      const reopened =
+        otherTracks == 'cut'
+          ? reopenRippleGap(current, audio.seamSample, offset, length, crossfade)
+          : shiftTimelineAfter(current, audio.seamSample, length)
+      if (!reopened) {
+        return {
+          error: `Cannot restore here: ${other.name} has audio across this point that it cannot take back in sync. Undo can still restore it.`,
+        }
+      }
+      if (reopened.length != other.clipViews.length || reopened.some((clipView, i) => clipView != other.clipViews[i])) {
+        layouts.set(other, reopened)
+      }
+    }
+  }
+  layouts.set(track, clipViews)
+  return { layouts }
 }
 
 /**

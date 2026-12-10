@@ -1,5 +1,4 @@
-/** What a timeline cut does to tracks outside the selection. */
-export type OtherTracksOnCut = 'stay' | 'cut' | 'shift'
+import type { OtherTracksOnCut } from '../project/TimelineEdit'
 
 export const OTHER_TRACKS_ON_CUT: readonly OtherTracksOnCut[] = ['stay', 'cut', 'shift']
 

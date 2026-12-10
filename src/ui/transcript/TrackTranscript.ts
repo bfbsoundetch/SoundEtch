@@ -1,5 +1,6 @@
+import type { Clip } from '../../project/Clip'
 import type { ClipView } from '../../project/ClipView'
-import { findRemovedAudio, findSeam, type RemovedAudio } from '../../project/TimelineEdit'
+import { findRemovedAudio, findSeam, type RemovedAudio, type RemovedAudioSpan } from '../../project/TimelineEdit'
 import type { Track } from '../../project/Track'
 import type { TranscriptGapKind } from '../../project/Transcription'
 import { projectVisibleTranscribedRanges } from '../timeline/TranscriptionOverlay'
@@ -169,7 +170,7 @@ export function getTranscriptEntriesInRange(
 }
 
 /** How far a transcript delete reaches into the silence beside it; see `transcriptDeleteRange`. */
-export const DELETE_REACH_INTO_SILENCE_MS = 120
+const DELETE_REACH_INTO_SILENCE_MS = 120
 
 /**
  * The timeline range a ripple delete of the `selected` playing entries takes out. Word and sound
@@ -206,4 +207,80 @@ export function transcriptDeleteRange(
     endSample = Math.min(after.startSample + reach, Math.ceil((after.startSample + after.endSample) / 2))
   }
   return { startSample, endSample }
+}
+
+/** What a ripple delete of transcript entries takes out. */
+export interface TranscriptDelete {
+  /** The timeline range cut out; see `transcriptDeleteRange`. */
+  readonly startSample: number
+  readonly endSample: number
+  /** The clip source that range plays, including the slices of silence beside the selection. */
+  readonly sources: readonly { readonly clip: Clip; readonly startSample: number; readonly endSample: number }[]
+}
+
+/** What a ripple delete of the `selected` playing entries of `entries` takes out, at `sampleRate`. */
+export function planTranscriptDelete(
+  entries: readonly TrackTranscriptEntry[],
+  selected: readonly TrackTranscriptEntry[],
+  sampleRate: number,
+): TranscriptDelete {
+  const reach = Math.round((sampleRate * DELETE_REACH_INTO_SILENCE_MS) / 1000)
+  const { startSample, endSample } = transcriptDeleteRange(entries, selected, reach)
+  const sources = getTranscriptEntriesInRange(entries, startSample, endSample)
+    .filter(({ removed }) => !removed)
+    .map(({ clipView, startSample: entryStart, endSample: entryEnd }) => ({
+      clip: clipView.clip,
+      startSample: clipView.offset + Math.max(startSample, entryStart) - clipView.startPosition,
+      endSample: clipView.offset + Math.min(endSample, entryEnd) - clipView.startPosition,
+    }))
+  return { startSample, endSample, sources }
+}
+
+/** Whether `entry`, of the transcript once `cut` is made, is audio that `cut` took out. */
+export function isRemovedBy(entry: TrackTranscriptEntry, cut: TranscriptDelete): boolean {
+  const removed = entry.removed
+  return (
+    !!removed &&
+    entry.startSample === cut.startSample &&
+    cut.sources.some(
+      (source) =>
+        source.clip === entry.clipView.clip &&
+        removed.sourceStartSample < source.endSample &&
+        removed.sourceEndSample > source.startSample,
+    )
+  )
+}
+
+/** What restoring the removed audio of transcript entries plays again. */
+export interface TranscriptRestore {
+  /** One span per seam, from the first to the last selected entry removed there, sorted by seam. */
+  readonly spans: readonly RemovedAudioSpan[]
+  /** Where each span plays once restored: each restore pushes the later seams back by what it put back. */
+  readonly restored: readonly { readonly startSample: number; readonly endSample: number }[]
+}
+
+/** What restoring the removed audio the `selected` entries cover plays again, and where. */
+export function planTranscriptRestore(selected: readonly TrackTranscriptEntry[]): TranscriptRestore {
+  const spans = new Map<RemovedAudio, { sourceStartSample: number; sourceEndSample: number }>()
+  for (const { removed } of selected) {
+    if (!removed) continue
+    const span = spans.get(removed.audio)
+    if (span) {
+      span.sourceStartSample = Math.min(span.sourceStartSample, removed.sourceStartSample)
+      span.sourceEndSample = Math.max(span.sourceEndSample, removed.sourceEndSample)
+    } else {
+      spans.set(removed.audio, {
+        sourceStartSample: removed.sourceStartSample,
+        sourceEndSample: removed.sourceEndSample,
+      })
+    }
+  }
+  const ordered = [...spans].sort(([a], [b]) => a.index - b.index).map(([audio, span]) => ({ audio, ...span }))
+  let pushed = 0
+  const restored = ordered.map(({ audio, sourceStartSample, sourceEndSample }) => {
+    const startSample = audio.seamSample + pushed
+    pushed += sourceEndSample - sourceStartSample
+    return { startSample, endSample: audio.seamSample + pushed }
+  })
+  return { spans: ordered, restored }
 }

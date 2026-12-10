@@ -1,6 +1,8 @@
 import type { TranscribedRange } from '../../project/Transcription'
 import { Clip } from '../../project/Clip'
 import { ClipView } from '../../project/ClipView'
+import type { OutputCaptionSettings } from '../../project/OutputCaptions'
+import { cloneOutputScene, type OutputScene } from '../../project/OutputScene'
 import { Project } from '../../project/Project'
 import { ProjectManager } from '../../project/ProjectManager'
 import { Track } from '../../project/Track'
@@ -14,6 +16,8 @@ export type UndoableAction =
   | MoveClipViewToNewTrackCommand
   | SetTrackClipViewsCommand
   | SetTrackPropertyCommand
+  | SetTrackSwitchCommand
+  | DeleteTrackCommand
   | SetClipTranscriptionCommand
   | BatchCommand
 
@@ -286,6 +290,100 @@ export enum TrackProperty {
   TITLE = 'title',
   PAN = 'pan',
   GAIN = 'gain',
+}
+
+export enum TrackSwitch {
+  MUTE = 'mute',
+  SOLO = 'solo',
+}
+
+/** Mutes or solos a track, or turns that off, updating which tracks the mix plays. */
+export class SetTrackSwitchCommand implements Undoable {
+  constructor(
+    private readonly project: Project,
+    private readonly track: Track,
+    private readonly trackSwitch: TrackSwitch,
+    private readonly oldVal: boolean,
+    private readonly newVal: boolean,
+  ) {}
+
+  async perform() {
+    this.setValue(this.newVal)
+  }
+
+  async undo() {
+    this.setValue(this.oldVal)
+  }
+
+  async save() {
+    await ProjectManager.saveTrack(this.track)
+  }
+
+  toString() {
+    return `${this.newVal ? '' : 'un'}${this.trackSwitch} track`
+  }
+
+  private setValue(value: boolean) {
+    if (this.trackSwitch == TrackSwitch.MUTE) {
+      this.project.setTrackMuted(this.track, value)
+    } else {
+      this.project.setTrackSoloed(this.track, value)
+    }
+  }
+}
+
+/** Where a deleted track was, and the output settings that used it before the delete cleared them. */
+interface DeletedTrackPlace {
+  readonly index: number
+  readonly outputScenes: OutputScene[]
+  readonly outputCaptions: OutputCaptionSettings
+}
+
+/** Deletes a track; undo puts it back in its place, as the source of the output scenes and captions it was. */
+export class DeleteTrackCommand implements Undoable {
+  /** Set while the track is deleted. */
+  private place: DeletedTrackPlace | null = null
+
+  constructor(
+    private readonly project: Project,
+    private readonly track: Track,
+  ) {}
+
+  async perform() {
+    const index = this.project.getTracks().indexOf(this.track)
+    if (index < 0) {
+      throw new Error(`Track ${this.track.name} is not in the project`)
+    }
+    // Copies, since the delete keeps the scenes that did not use the track, and later edits may change them in place.
+    this.place = {
+      index,
+      outputScenes: this.project.outputScenes.map(cloneOutputScene),
+      outputCaptions: { ...this.project.outputCaptions },
+    }
+    this.project.deleteTrack(this.track)
+  }
+
+  async undo() {
+    const { index, outputScenes, outputCaptions } = this.place!
+    this.project.addTrack(this.track, index)
+    this.project.outputScenes = outputScenes
+    this.project.outputCaptions = outputCaptions
+    this.place = null
+  }
+
+  async save() {
+    if (this.place) {
+      await ProjectManager.deleteTrack(this.track, this.project)
+      return
+    }
+    // The track's record first, so the project never refers to a missing one.
+    await ProjectManager.saveTrack(this.track)
+    await ProjectManager.saveProject(this.project)
+  }
+
+  toString() {
+    return 'delete track'
+  }
 }
 
 export function clipViewsEqual(a: ClipView, b: ClipView) {

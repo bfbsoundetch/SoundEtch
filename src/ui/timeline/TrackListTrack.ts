@@ -2,7 +2,13 @@ import { EffectPanelController } from '../../ui/effects/EffectPanelController'
 import { ProjectManager } from '../../project/ProjectManager'
 import { Track } from '../../project/Track'
 import { EditorHistory } from '../undo/EditorHistory'
-import { SetTrackPropertyCommand, TrackProperty } from '../undo/UndoableActions'
+import {
+  DeleteTrackCommand,
+  SetTrackPropertyCommand,
+  SetTrackSwitchCommand,
+  TrackProperty,
+  TrackSwitch,
+} from '../undo/UndoableActions'
 import { PeakMeterController } from '../PeakMeterController'
 import { Project } from '../../project/Project'
 import type { TrackDisplayMode } from './TrackDisplayMode'
@@ -98,14 +104,16 @@ export class TrackListTrack {
       soloButton.setAttribute('aria-pressed', `${track.isSoloed()}`)
     }
     muteButton.addEventListener('click', () => {
-      this.project.setTrackMuted(track, !track.isMuted())
+      const muted = track.isMuted()
+      this.project.setTrackMuted(track, !muted)
       updateMixButtons()
-      void ProjectManager.saveTrack(track)
+      void this.history.recordApplied(new SetTrackSwitchCommand(this.project, track, TrackSwitch.MUTE, muted, !muted))
     })
     soloButton.addEventListener('click', () => {
-      this.project.setTrackSoloed(track, !track.isSoloed())
+      const soloed = track.isSoloed()
+      this.project.setTrackSoloed(track, !soloed)
       updateMixButtons()
-      void ProjectManager.saveTrack(track)
+      void this.history.recordApplied(new SetTrackSwitchCommand(this.project, track, TrackSwitch.SOLO, soloed, !soloed))
     })
     updateMixButtons()
     mixControls.append(muteButton, soloButton)
@@ -234,8 +242,7 @@ export class TrackListTrack {
       const tracks = this.project.getTracks()
       const trackIndex = tracks.indexOf(track)
       const neighbour = tracks[trackIndex + 1] ?? (trackIndex > 0 ? tracks[trackIndex - 1] : undefined)
-      this.history.clear()
-      void ProjectManager.deleteTrack(track).then(() => {
+      void this.history.execute(new DeleteTrackCommand(this.project, track)).then(() => {
         const target = neighbour
           ? document.querySelector<HTMLElement>(
               `#track-info-list [data-track-id="${neighbour.id}"] .track-delete-button`,

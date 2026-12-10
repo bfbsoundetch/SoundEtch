@@ -318,15 +318,15 @@ export class ProjectManager {
   }
 
   static async deleteTrack(track: Track, project: Project | null = null) {
+    project ??= await ProjectManager.getActiveProject()
+    project.deleteTrack(track)
+    // The project stops referring to the track before its record goes, so a failed write leaves no dangling reference.
+    await DatabasePersister.save(project)
     if (track.id) {
       this.trackListeners.delete(track.id)
       await DatabasePersister.deleteObjectById(track.id)
     }
-    project ??= await ProjectManager.getActiveProject()
-    project.deleteTrack(track)
-    await DatabasePersister.save(project)
     this.projectListeners.forEach((listener) => listener(project))
-    this.trackListeners.delete(track.id!)
   }
 
   static async deleteClip(clip: Clip, project: Project | null = null) {
