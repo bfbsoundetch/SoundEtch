@@ -37,6 +37,7 @@ SoundEtch stands on the shoulders of many open-source projects. We are grateful 
 ### Effects
 
 - [AudioJS Dynamics](https://github.com/audiojs/dynamics) — the De-esser, Limiter, and Gate effects are adapted from it (MIT licensed, by Dmitry Iv)
+- [AudioJS Denoise](https://github.com/audiojs/denoise) — the De-reverb effect is adapted from it (MIT licensed, by Dmitry Iv)
 - [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) — noise reduction
 
 ### Media Import & Export

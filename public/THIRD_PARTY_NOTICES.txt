@@ -1,8 +1,8 @@
 Third-Party Notices
 ===================
 
-AudioJS Dynamics
-----------------
+AudioJS Dynamics and AudioJS Denoise
+------------------------------------
 
 SoundEtch's De-esser, Limiter, and Gate effects are adapted from the following AudioJS Dynamics packages:
 
@@ -11,6 +11,10 @@ SoundEtch's De-esser, Limiter, and Gate effects are adapted from the following A
 - https://github.com/audiojs/dynamics/tree/main/packages/dynamics-gate
 
 The De-esser adaptation also incorporates the AudioJS envelope, compressor-gain, and biquad processing patterns used by dynamics-deesser.
+
+SoundEtch's De-reverb effect is adapted from the AudioJS Denoise de-reverb package, versions 0.2.0 and 0.6.1:
+
+- https://github.com/audiojs/denoise/tree/main/packages/denoise-dereverb
 
 MIT License
 
@@ -34,7 +38,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-The upstream project also states:
+The AudioJS Dynamics project also states:
 "This work is offered under the Krishnized License (https://github.com/krishnized/license)."
 
 IBM Granite Speech 5.0 TurboCTC

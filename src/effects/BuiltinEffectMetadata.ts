@@ -214,6 +214,27 @@ export const DeesserEffectMetadata: EffectMetadata = {
   ],
 }
 
+export const DereverbEffectMetadata: EffectMetadata = {
+  id: 'soundetch.dereverb',
+  name: 'De-reverb',
+  description: 'Reduce room reverberation on a voice',
+  categories: ['Enhancement'],
+  parameters: [
+    {
+      id: 'strength',
+      displayName: 'Strength',
+      defaultValue: 1,
+      minValue: 0,
+      maxValue: 4,
+      increment: 0.01,
+      normalize: (value) => value / 4,
+      denormalize: (value) => value * 4,
+      displayValue: (value) => `${value.toFixed(2)}x`,
+      scaleValues: [0, 1, 2, 3, 4],
+    },
+  ],
+}
+
 export const LimiterEffectMetadata: EffectMetadata = {
   id: 'soundetch.limiter',
   name: 'Limiter',

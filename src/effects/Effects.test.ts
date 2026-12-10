@@ -2,6 +2,7 @@ import {
   BoostEffectMetadata,
   CompressionEffectMetadata,
   DeesserEffectMetadata,
+  DereverbEffectMetadata,
   GateEffectMetadata,
   LimiterEffectMetadata,
   NoiseReductionEffectMetadata,
@@ -23,12 +24,14 @@ describe('EffectIndex', () => {
     expect(effectIndex.getAvailableEffects()).toContain(NoiseReductionEffectMetadata)
     expect(effectIndex.getAvailableEffects()).toContain(CompressionEffectMetadata)
     expect(effectIndex.getAvailableEffects()).toContain(DeesserEffectMetadata)
+    expect(effectIndex.getAvailableEffects()).toContain(DereverbEffectMetadata)
     expect(effectIndex.getAvailableEffects()).toContain(LimiterEffectMetadata)
     expect(effectIndex.getAvailableEffects()).toContain(GateEffectMetadata)
     expect(effectIndex.getAvailableEffects()).toContain(EqualizerEffectMetadata)
     expect(effectIndex.getEffectMetadataById(BoostEffectMetadata.id)).toBe(BoostEffectMetadata)
     expect((await effectIndex.getEffectById(BoostEffectMetadata.id))?.metadata).toBe(BoostEffectMetadata)
     expect((await effectIndex.getEffectById(CompressionEffectMetadata.id))?.metadata).toBe(CompressionEffectMetadata)
+    expect((await effectIndex.getEffectById(DereverbEffectMetadata.id))?.metadata).toBe(DereverbEffectMetadata)
   })
 
   test('creates the equalizer effect', async () => {
@@ -74,6 +77,12 @@ describe('effect parameters', () => {
   )
 
   test.each(DeesserEffectMetadata.parameters)('$displayName normalization spans its metadata range', (parameter) => {
+    expect(parameter.normalize(parameter.minValue)).toBeCloseTo(0)
+    expect(parameter.normalize(parameter.maxValue)).toBeCloseTo(1)
+    expect(parameter.denormalize(parameter.normalize(parameter.defaultValue))).toBeCloseTo(parameter.defaultValue)
+  })
+
+  test.each(DereverbEffectMetadata.parameters)('$displayName normalization spans its metadata range', (parameter) => {
     expect(parameter.normalize(parameter.minValue)).toBeCloseTo(0)
     expect(parameter.normalize(parameter.maxValue)).toBeCloseTo(1)
     expect(parameter.denormalize(parameter.normalize(parameter.defaultValue))).toBeCloseTo(parameter.defaultValue)

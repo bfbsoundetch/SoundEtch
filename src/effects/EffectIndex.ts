@@ -4,6 +4,7 @@ import {
   NoiseReductionEffectMetadata,
   CompressionEffectMetadata,
   DeesserEffectMetadata,
+  DereverbEffectMetadata,
   LimiterEffectMetadata,
   GateEffectMetadata,
 } from './BuiltinEffectMetadata'
@@ -18,6 +19,7 @@ export class EffectIndex {
     NoiseReductionEffectMetadata,
     CompressionEffectMetadata,
     DeesserEffectMetadata,
+    DereverbEffectMetadata,
     LimiterEffectMetadata,
     GateEffectMetadata,
     EqualizerEffectMetadata,
@@ -50,6 +52,8 @@ export class EffectIndex {
         return new (await import('./compression/CompressionEffect')).CompressionEffect()
       case DeesserEffectMetadata.id:
         return new (await import('./deesser/DeesserEffect')).DeesserEffect()
+      case DereverbEffectMetadata.id:
+        return new (await import('./dereverb/DereverbEffect')).DereverbEffect()
       case LimiterEffectMetadata.id:
         return new (await import('./limiter/LimiterEffect')).LimiterEffect()
       case GateEffectMetadata.id:

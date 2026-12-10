@@ -10,6 +10,7 @@ import {
   FadeEffectMetadata,
   NoiseReductionEffectMetadata,
   DeesserEffectMetadata,
+  DereverbEffectMetadata,
   LimiterEffectMetadata,
   GateEffectMetadata,
 } from '../effects/BuiltinEffectMetadata'
@@ -21,6 +22,7 @@ import type { EffectData } from '../effects/EffectData'
 import { CompressionEffect } from '../effects/compression/CompressionEffect'
 import { EqualizerEffect } from '../effects/equalizer/EqualizerEffect'
 import { DeesserEffect } from '../effects/deesser/DeesserEffect'
+import { DereverbEffect } from '../effects/dereverb/DereverbEffect'
 import { LimiterEffect } from '../effects/limiter/LimiterEffect'
 import { GateEffect } from '../effects/gate/GateEffect'
 
@@ -136,6 +138,8 @@ function getRenderingEffect(id: string): EffectModule | null {
       return new CompressionEffect()
     case DeesserEffectMetadata.id:
       return new DeesserEffect()
+    case DereverbEffectMetadata.id:
+      return new DereverbEffect()
     case LimiterEffectMetadata.id:
       return new LimiterEffect()
     case GateEffectMetadata.id:
