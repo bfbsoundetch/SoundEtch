@@ -12,9 +12,10 @@ import { SummaryGenerator } from '../../project/SummaryGenerator'
 import {
   RemoveClipViewCommand,
   ReplaceClipViewCommand,
-  SetTrackClipViewsCommand,
   clipViewsEqual,
+  setTrackLayoutsCommand,
 } from '../undo/UndoableActions'
+import { splitClipView } from '../../project/TimelineEdit'
 import { createSvgIcon } from '../SvgIcon'
 import type { TrackDisplayMode } from './TrackDisplayMode'
 import {
@@ -258,25 +259,13 @@ export class Waveform extends TrackListItemController {
   }
 
   private async splitClipView(clipView: ClipView, position: number) {
-    const clipViewIndex = this.track.clipViews.indexOf(clipView)
-    if (clipViewIndex < 0) {
+    const clipViews = splitClipView(this.track.clipViews, clipView, position)
+    if (!clipViews) {
       return
     }
-    if (position <= clipView.startPosition || position >= clipView.getEndPosition()) {
-      return
-    }
-    const firstLength = position - clipView.startPosition
-    const firstNewClipView = new ClipView(clipView.clip, clipView.offset, clipView.startPosition, firstLength)
-    const secondNewClipView = new ClipView(
-      clipView.clip,
-      clipView.offset + firstLength,
-      position,
-      clipView.length - firstLength,
+    await this.trackListController.history.execute(
+      setTrackLayoutsCommand(new Map([[this.track, clipViews]]), 'split clip'),
     )
-    const oldClipViews = this.track.clipViews.slice()
-    const newClipViews = oldClipViews.slice()
-    newClipViews.splice(clipViewIndex, 1, firstNewClipView, secondNewClipView)
-    await this.trackListController.history.execute(new SetTrackClipViewsCommand(this.track, oldClipViews, newClipViews))
     announce('Split clip')
   }
 

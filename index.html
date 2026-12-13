@@ -84,6 +84,7 @@
         .getElementById('timeline-info-area')
         .addEventListener('wheel', preventHorizontalOverscroll, { passive: false })
       window.trackListController = new window.TrackListController()
+      window.installSoundEtchAgent(window.trackListController)
       window.audioInputsController = new window.AudioInputsController()
       window.inputsPanelController = new window.InputsPanelController()
       window.outputPanelController = new window.OutputPanelController()

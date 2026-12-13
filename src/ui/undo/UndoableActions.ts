@@ -217,6 +217,14 @@ export class SetTrackClipViewsCommand implements Undoable {
   }
 }
 
+/** Gives each track in `layouts` its new clip views, as one undoable edit named `description`. */
+export function setTrackLayoutsCommand(layouts: ReadonlyMap<Track, ClipView[]>, description: string): BatchCommand {
+  return new BatchCommand(
+    [...layouts].map(([track, clipViews]) => new SetTrackClipViewsCommand(track, track.clipViews.slice(), clipViews)),
+    description,
+  )
+}
+
 export class SetClipTranscriptionCommand implements Undoable {
   private readonly oldRanges: TranscribedRange[]
   private readonly newRanges: TranscribedRange[]

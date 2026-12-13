@@ -26,8 +26,8 @@ import {
   BatchCommand,
   MoveClipViewBetweenTracksCommand,
   MoveClipViewToNewTrackCommand,
-  SetTrackClipViewsCommand,
   SetClipTranscriptionCommand,
+  setTrackLayoutsCommand,
 } from '../undo/UndoableActions'
 import { Track } from '../../project/Track'
 import type { EffectHost } from '../../project/EffectHost'
@@ -873,10 +873,7 @@ export class TrackListController {
     if (layouts.size == 0) {
       return
     }
-    const commands = [...layouts].map(
-      ([track, clipViews]) => new SetTrackClipViewsCommand(track, track.clipViews.slice(), clipViews),
-    )
-    await this.history.execute(new BatchCommand(commands, description))
+    await this.history.execute(setTrackLayoutsCommand(layouts, description))
   }
 
   async paste(trackIndex: number, startingSample: number) {

@@ -387,6 +387,24 @@ Whoever creates a meeting hosts it. The invite link always carries the host's id
 
 Every member connects directly to every other member. If a newly admitted guest cannot reach someone, the host removes that guest and everyone is notified. Closing the meeting tab leaves the meeting immediately, like **Disconnect**. Everyone is notified when their connection to a member is interrupted, and again once it is restored; a member (or waiting guest) whose connection stays interrupted for 5 seconds is removed, which also covers crashes and lost networks. If the host leaves, the others stay connected and are told that no one new can join.
 
+## Agent tools
+
+AI agents can read and edit the open project with the editor's own commands. Each edit is one step of the undo history: Ctrl/⌘+Z undoes it, it saves with the project, and screen readers hear it, for example "Agent: split clip". `src/agent/ProjectTools.ts` defines the tools:
+
+- `get_project`: each track with its mix settings and clips, what undo and redo would change, and whether the editor can be edited now.
+- `get_transcript`: a track's words, silences, and untranscribed sound as they play, up to 1,000 per call, with where to continue.
+- `delete_transcript_words`: removes words' audio and closes the gap, as Delete does in the **Transcript** view.
+- `delete_time_range`: deletes a time range from tracks, closing the gap or leaving silence.
+- `split_clip`, `move_clip`, and `delete_clip`.
+- `set_track`: name, gain in dB, pan, mute, and solo.
+- `delete_track`, `undo`, and `redo`.
+
+Times are seconds on the project timeline. A `clipId` names exactly the clip the agent was shown: an edit gives the clips it changes new IDs, so a call naming a clip edited since then fails instead of changing another one. Edits are refused while playing, recording, or editing automation, and other tracks follow **Settings › Editing › Other tracks** as they do for the user's cuts. Tools whose output holds names or transcripts are marked as returning untrusted content.
+
+Scripts and tests reach the tools as `window.soundetchAgent`: `listTools()` returns each tool's name, description, JSON input schema, and annotations, and `await soundetchAgent.callTool('split_clip', { clipId, at: 4 })` runs one, rejecting with a message that says what to change. Each call is logged.
+
+Where the browser implements [WebMCP](https://developer.chrome.com/docs/ai/webmcp/imperative-api), the page registers the same tools with `document.modelContext.registerTool`, all or none, so the browser's agent can call them. A call the agent can correct resolves with an MCP error result, `{ isError: true, content: [{ type: 'text', text }] }`, because WebMCP passes a rejection on without its message. Chrome currently exposes WebMCP only with `chrome://flags/#enable-webmcp-testing`, the `--enable-features=WebMCP` switch (which Playwright's `page.webmcp` needs), or a WebMCP origin-trial token.
+
 ## Keyboard and assistive technology
 
 Each track has a focusable timeline control. Left/Right move the cursor by one ruler tick, Page Up/Page Down by one labelled interval, and Home/End go to the start and end. Hold Shift to select; Alt+Shift+Up/Down adds the neighbouring track to the selection, Ctrl/⌘+A selects the whole track, Delete cuts the selection, Escape clears it, and +/− zoom around the cursor. Shift+F10 or the Menu key opens the menu a right-click opens there: selection actions, clip actions (split, move or trim by entering a time, move to a new track, select, info, delete), or paste and go-to-time on an empty stretch. The zoom, scroll, and **Go to time…** buttons above the track headers work with a single click.

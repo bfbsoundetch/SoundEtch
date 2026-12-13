@@ -85,6 +85,23 @@ export function sliceTimelineRange(clipViews: readonly ClipView[], start: number
   })
 }
 
+/** `clipViews` with `clipView` split in two at timeline sample `position`, or null when that is not inside it. */
+export function splitClipView(clipViews: readonly ClipView[], clipView: ClipView, position: number): ClipView[] | null {
+  const index = clipViews.indexOf(clipView)
+  if (index < 0 || position <= clipView.startPosition || position >= clipView.getEndPosition()) {
+    return null
+  }
+  const firstLength = position - clipView.startPosition
+  const split = clipViews.slice()
+  split.splice(
+    index,
+    1,
+    new ClipView(clipView.clip, clipView.offset, clipView.startPosition, firstLength),
+    new ClipView(clipView.clip, clipView.offset + firstLength, position, clipView.length - firstLength),
+  )
+  return split
+}
+
 /**
  * Whether `newClipView` can join `clipViews`, sorted by start: it may partly overlap clips, for a
  * crossfade, but no instant may play three clips, and neither it nor a clip it overlaps may play
