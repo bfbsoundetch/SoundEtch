@@ -795,13 +795,17 @@ export class OutputPanelController {
         slot.empty = true
         slot.element.classList.remove('is-pannable')
         slot.canvas.tabIndex = -1
+        // In a transition, the other scene plays past its own boundary, where its footage often starts or ends: like
+        // the export, it paints black there. Only the scene at the marker reports what its areas lack.
         this.setStatus(
           slot,
-          recording
-            ? 'Recording — timeline preview available after stop.'
-            : track
-              ? 'No video at this timeline position.'
-              : 'No video source. Import a video or record with the camera on.',
+          layer !== this.controlLayer
+            ? ''
+            : recording
+              ? 'Recording — timeline preview available after stop.'
+              : track
+                ? 'No video at this timeline position.'
+                : 'No video source. Import a video or record with the camera on.',
         )
         continue
       }
