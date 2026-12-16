@@ -205,7 +205,7 @@ export class PublishProjectController {
     ;(document.getElementById('publish-project-modal') as HTMLDialogElement).close()
     const selectedRegion = this.appWindow.trackListController.selectedRegion
     const preset = VIDEO_EXPORT_PRESETS[presetName]
-    this.appWindow.processingModalController?.show(`Publishing ${preset.label} video...`, () =>
+    this.appWindow.processingModalController?.show(`Publishing video...`, () =>
       VideoRenderer.cancelExport(),
     )
     try {
